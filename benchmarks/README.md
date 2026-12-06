@@ -390,22 +390,13 @@ against the cap, so chunks could be emitted at up to `chunk_size + overlap` byte
 with a regression test in `tests/chunker_tests.rs`; chunk boundaries are unchanged apart
 from the affected tail windows. `benchmarks/data/` is downloaded on first run and gitignored.
 
-### How these compare to the numbers in the root README
+### How these map to the root README
 
-| README claim | this harness |
-| --- | --- |
-| Recursive 1 MB: 631 MB/s, 1.8x vs LangChain | 2219 MB/s, 2.89x |
-| Recursive 5 MB: 435 MB/s, 1.9x vs LangChain | 2028 MB/s, 2.93x |
-| Fixed char 1 MB: 323 MB/s, 30.8x | 750 MB/s, 33.4x vs Chonkie / ~450x vs LangChain |
-| Markdown 500 KB: 617 MB/s, 2.5x | 819 MB/s, 12.2x (vs LangChain's header-only splitter) |
-| Python code 200 KB: 1186 MB/s, 2.5x | 3232 MB/s, 5.19x |
-| Token BPE 200 KB: 10.4 MB/s, 0.62x vs LangChain | 38 MB/s, 0.29x vs LangChain (loses to Chonkie 4x) |
-| PDF 10-page sample: 1730 pgs/s, 16.7x vs pypdf | 9344 pgs/s, 22.8x vs pypdf |
-| PDF end-to-end: 1719 pgs/s, 18.7x vs pypdf | 2589 pgs/s, 15.1x vs pypdf (2066-pg corpus) |
-
-Absolute throughput is higher than the README on this machine (M4 vs whatever the README was
-measured on); the only claim that does not survive is the relative position on token/BPE
-chunking, where chunkr sits behind both Chonkie and LangChain.
+The root README's benchmark tables quote this file's latest headline run: 2,245 MB/s recursive 1 MB
+(3.01x LangChain), 2,027 MB/s recursive 5 MB, 760 MB/s fixed-width (32.8x Chonkie), 861 MB/s
+Markdown (12.9x LangChain), 3,265 MB/s Python code (5.23x LangChain), 3,083 MB/s parallel batches,
+and the 2,066-page PDF rows. The BPE token result (37 MB/s, 0.25x vs Chonkie) is reported as a loss
+there too.
 
 ## Retrieval quality over real file formats (`bench_retrieval.py`)
 
