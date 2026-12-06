@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>chunkr</h1>
+<img src="assets/banner.png" alt="chunkr" width="100%" />
 
 **Rust-fast chunking for RAG, LLMs, and agents.**
 
