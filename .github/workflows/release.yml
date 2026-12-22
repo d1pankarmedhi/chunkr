@@ -11,8 +11,8 @@ name: Release
 on:
   push:
     tags:
-      - "v[0-9]+.[0-9]+.[0-9]+" # v1.3.0, v2.0.0-rc.1 excluded on purpose
-      - "v[0-9]+.[0-9]+.[0-9]+-*"
+      - "v[0-9]+.[0-9]+.[0-9]+" # e.g. v1.3.0
+      - "v[0-9]+.[0-9]+.[0-9]+-*" # e.g. v2.0.0-rc.1
   workflow_dispatch:
     inputs:
       dry_run:
@@ -43,6 +43,7 @@ jobs:
   validate:
     name: Validate release
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -51,8 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          fetch-depth: 1
+          fetch-tags: false
       # On a tag push github.ref_name IS the tag; on workflow_dispatch it is
       # the branch (e.g. main), so the annotated-tag rule must only apply to
       # tag-triggered runs. Manual dispatch validates manifests + changelog
@@ -60,18 +61,31 @@ jobs:
       - name: Determine expected version + prerelease flag
         id: v
         run: |
-          CARGO_V=$(grep '^version' Cargo.toml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          PY_V=$(grep '^version' pyproject.toml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          WASM_V=$(grep '"version"' wasm/package.json | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          echo "cargo=$CARGO_V py=$PY_V wasm=$WASM_V"
-          [ "$CARGO_V" = "$PY_V" ]   || { echo "::error::Manifest drift: Cargo.toml=$CARGO_V pyproject.toml=$PY_V"; exit 1; }
-          [ "$CARGO_V" = "$WASM_V" ] || { echo "::error::Manifest drift: Cargo.toml=$CARGO_V wasm/package.json=$WASM_V"; exit 1; }
-          echo "version=$CARGO_V" >> "$GITHUB_OUTPUT"
-          case "$CARGO_V" in *-* ) echo "is_prerelease=true" >> "$GITHUB_OUTPUT";; *) echo "is_prerelease=false" >> "$GITHUB_OUTPUT";; esac
+          python3 - <<'PY'
+          import json, os, sys, tomllib
+          with open("Cargo.toml", "rb") as f:
+              cargo_v = tomllib.load(f)["package"]["version"]
+          with open("pyproject.toml", "rb") as f:
+              py_v = tomllib.load(f)["project"]["version"]
+          with open("wasm/package.json", "r", encoding="utf-8") as f:
+              wasm_v = json.load(f)["version"]
+          print(f"cargo={cargo_v} py={py_v} wasm={wasm_v}")
+          if cargo_v != py_v:
+              print(f"::error::Manifest drift: Cargo.toml={cargo_v} pyproject.toml={py_v}")
+              sys.exit(1)
+          if cargo_v != wasm_v:
+              print(f"::error::Manifest drift: Cargo.toml={cargo_v} wasm/package.json={wasm_v}")
+              sys.exit(1)
+          is_pre = "true" if "-" in cargo_v else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={cargo_v}\n")
+              out.write(f"is_prerelease={is_pre}\n")
+          PY
       - name: Tag must be annotated and match manifests (tag push only)
         if: github.event_name == 'push'
         env:
           TAG_NAME: ${{ github.ref_name }}
+          CARGO_V: ${{ steps.v.outputs.version }}
         run: |
           # actions/checkout can materialize the trigger tag as a plain
           # commit ref on tag-push events, making an annotated tag look
@@ -84,11 +98,11 @@ jobs:
             exit 1
           fi
           TAG_V="${TAG_NAME#v}"
-          CARGO_V="${{ steps.v.outputs.version }}"
           [ "$TAG_V" = "$CARGO_V" ] || { echo "::error::Tag $TAG_V != manifests $CARGO_V"; exit 1; }
       - name: CHANGELOG must have an entry for this version
+        env:
+          V: ${{ steps.v.outputs.version }}
         run: |
-          V="${{ steps.v.outputs.version }}"
           grep -qE "^## \[${V}\]|\[${V}\]" CHANGELOG.md || {
             echo "::error::No CHANGELOG.md entry for [$V]. Add one before tagging (Keep-a-Changelog).";
             exit 1;
@@ -98,6 +112,10 @@ jobs:
   wheels-linux:
     name: Wheels (linux ${{ matrix.target }})
     needs: [validate]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == 'github'
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -107,6 +125,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -121,16 +141,23 @@ jobs:
         with:
           name: wheels-linux-${{ matrix.target }}
           path: dist
+          retention-days: 7
           if-no-files-found: error
 
   wheels-windows:
     name: Wheels (windows x64)
     needs: [validate]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == 'github'
+    timeout-minutes: 25
     runs-on: windows-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -145,11 +172,16 @@ jobs:
         with:
           name: wheels-windows-x64
           path: dist
+          retention-days: 7
           if-no-files-found: error
 
   wheels-macos:
     name: Wheels (macos ${{ matrix.target }})
     needs: [validate]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == 'github'
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -159,6 +191,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -172,16 +206,23 @@ jobs:
         with:
           name: wheels-macos-${{ matrix.target }}
           path: dist
+          retention-days: 7
           if-no-files-found: error
 
   sdist:
     name: Source distribution
     needs: [validate]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == 'github'
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
@@ -191,17 +232,24 @@ jobs:
         with:
           name: wheels-sdist
           path: dist
+          retention-days: 7
           if-no-files-found: error
 
   # ── 2. Wasm build + smoke + pack (npm publishes the tarball) ─────────────
   wasm:
     name: Wasm build & pack
     needs: [validate]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' || inputs.target == 'npm' || inputs.target == 'github'
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
@@ -209,7 +257,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
       # wasm-bindgen-cli schema MUST exactly match the wasm-bindgen crate
       # in Cargo.lock. Derive it dynamically so `cargo update -p wasm-bindgen`
       # can never silently break this job again.
@@ -217,6 +265,7 @@ jobs:
         id: wbg
         run: |
           V=$(grep -A3 'name = "wasm-bindgen"$' Cargo.lock | grep '^version' | head -1 | cut -d'"' -f2)
+          [ -n "$V" ] || { echo "::error::Failed to resolve wasm-bindgen version from Cargo.lock"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "wasm-bindgen-cli version: $V"
       - name: Install wasm-bindgen-cli (cached)
@@ -238,17 +287,24 @@ jobs:
         with:
           name: wasm-package
           path: dist/chunkr-wasm-*.tgz
+          retention-days: 7
           if-no-files-found: error
 
   # ── 3. Smoke-test the built wheels (catches broken abi3/manylinux) ───────
   smoke-wheels:
     name: Install wheel + import test
     needs: [wheels-linux, sdist]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == 'github'
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           # This job runs on ubuntu and can only install a linux wheel, so
@@ -282,7 +338,8 @@ jobs:
     if: >-
       startsWith(github.ref, 'refs/tags/v') &&
       (github.event_name != 'workflow_dispatch' ||
-       inputs.target == 'all' || inputs.target == 'github')
+       (inputs.dry_run == false && (inputs.target == 'all' || inputs.target == 'github')))
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: write # create/edit releases
@@ -291,8 +348,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          fetch-depth: 1
+          fetch-tags: false
       - uses: actions/download-artifact@v4
         with:
           pattern: wheels-*
@@ -305,14 +362,19 @@ jobs:
       - name: SHA256 checksums
         run: |
           cd dist
-          sha256sum * > SHA256SUMS.txt
+          sha256sum * > /tmp/SHA256SUMS.txt
+          mv /tmp/SHA256SUMS.txt SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Attest build provenance (Sigstore)
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: "dist/*"
       - name: Extract notes from annotated tag
-        run: git tag -l --format="%(contents:body)" "$TAG_NAME" > /tmp/release_notes.md
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          git fetch origin "+refs/tags/$TAG_NAME:refs/tags/$TAG_NAME" --force
+          git tag -l --format="%(contents:body)" "$TAG_NAME" > /tmp/release_notes.md
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -333,10 +395,18 @@ jobs:
   pypi:
     name: Publish to PyPI
     needs: [validate, smoke-wheels, wheels-windows, wheels-macos, github]
+    # `github` is tag-only and skipped on workflow_dispatch; without always(),
+    # a manual `target=pypi` recovery dispatch would be silently skipped.
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.dry_run == false &&
-      (inputs.target == 'all' || inputs.target == 'pypi')
+      always() &&
+      needs.validate.result == 'success' &&
+      needs.smoke-wheels.result == 'success' &&
+      needs.wheels-windows.result == 'success' &&
+      needs.wheels-macos.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || needs.github.result == 'success') &&
+      (github.event_name != 'workflow_dispatch' ||
+       (inputs.dry_run == false && (inputs.target == 'all' || inputs.target == 'pypi')))
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -363,22 +433,25 @@ jobs:
     needs: [validate, pypi]
     # `always()` + explicit result checks (same pattern as the npm job): a
     # skipped dependency otherwise skips this job, which made recovery
-    # impossible. A tag push still requires the base publish to have succeeded;
-    # a manual dispatch is how you re-publish the extension on its own
-    # (`-f target=pdf`, no local PyPI token needed) or rehearse it (dry run
-    # builds + smoke-tests, only the upload is skipped).
+    # impossible. A tag push still requires the base publish to have succeeded
+    # (never run if pypi was skipped/cancelled/failed); a manual dispatch is how
+    # you re-publish the extension on its own (`-f target=pdf`, no local PyPI
+    # token needed) or rehearse it (dry run builds + smoke-tests only).
     if: >-
       always() &&
       needs.validate.result == 'success' &&
-      needs.pypi.result != 'failure' &&
+      (github.event_name == 'workflow_dispatch' || needs.pypi.result == 'success') &&
       (github.event_name != 'workflow_dispatch' ||
        inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == 'pdf')
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
     environment: pypi # same gate as the base package; holds both PyPI tokens
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -388,6 +461,8 @@ jobs:
           python -m build packages/chunkr-pdf --outdir dist-pdf
           ls -l dist-pdf
       - name: Smoke-test the extension against the released base package
+        env:
+          BASE_VERSION: ${{ needs.validate.outputs.version }}
         run: |
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install --upgrade pip liteparse
@@ -397,7 +472,7 @@ jobs:
           # matches the aarch64 wheel on an x86_64 runner and pip refuses it).
           # --no-deps: the plugin's own dependency on chunkr-rs would otherwise
           # be resolved from the index and could match a different version.
-          /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${{ needs.validate.outputs.version }}"
+          /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${BASE_VERSION}"
           /tmp/smoke/bin/pip install --no-deps dist-pdf/chunkr_pdf-*.whl
           /tmp/smoke/bin/python -c "
           import chunkr, chunkr_pdf
@@ -439,13 +514,16 @@ jobs:
   pypi-extras:
     name: Publish chunkr-${{ matrix.package }} to PyPI
     needs: [validate, pypi]
+    # Note: `matrix` is not available in job-level `if:` — per-package
+    # filtering happens at the step level below.
     if: >-
       always() &&
       needs.validate.result == 'success' &&
-      needs.pypi.result != 'failure' &&
+      (github.event_name == 'workflow_dispatch' || needs.pypi.result == 'success') &&
       (github.event_name != 'workflow_dispatch' ||
        inputs.target == 'all' || inputs.target == 'pypi' ||
-       inputs.target == matrix.package)
+       inputs.target == 'tabular' || inputs.target == 'audio')
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -472,36 +550,70 @@ jobs:
               assert 'whisper' in chunkr.transcribers(), 'entry point not discovered'
     steps:
       - uses: actions/checkout@v4
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' || inputs.target == 'pypi' ||
+          inputs.target == matrix.package
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' || inputs.target == 'pypi' ||
+          inputs.target == matrix.package
         with:
           python-version: "3.12"
       - name: Build wheel + sdist
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' || inputs.target == 'pypi' ||
+          inputs.target == matrix.package
+        env:
+          PKG: ${{ matrix.package }}
         run: |
           python -m pip install --upgrade build
-          python -m build packages/chunkr-${{ matrix.package }} --outdir dist-${{ matrix.package }}
-          ls -l dist-${{ matrix.package }}
+          python -m build "packages/chunkr-$PKG" --outdir "dist-$PKG"
+          ls -l "dist-$PKG"
       - name: Smoke-test the extension against the released base package
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' || inputs.target == 'pypi' ||
+          inputs.target == matrix.package
+        env:
+          PKG: ${{ matrix.package }}
+          EXTRA_DEPS: ${{ matrix.extra }}
+          BASE_VERSION: ${{ needs.validate.outputs.version }}
+          SMOKE_CODE: ${{ matrix.smoke }}
         run: |
           python -m venv /tmp/smoke
-          /tmp/smoke/bin/pip install --upgrade pip ${{ matrix.extra }}
-          /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${{ needs.validate.outputs.version }}"
-          /tmp/smoke/bin/pip install --no-deps dist-${{ matrix.package }}/chunkr_${{ matrix.package }}-*.whl
-          /tmp/smoke/bin/python -c "${{ matrix.smoke }}"
+          # shellcheck disable=SC2086
+          /tmp/smoke/bin/pip install --upgrade pip $EXTRA_DEPS
+          /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${BASE_VERSION}"
+          /tmp/smoke/bin/pip install --no-deps "dist-$PKG/chunkr_${PKG}-"*.whl
+          /tmp/smoke/bin/python -c "$SMOKE_CODE"
       - name: Is a chunkr-${{ matrix.package }} PyPI token configured?
         id: token
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' || inputs.target == 'pypi' ||
+          inputs.target == matrix.package
         env:
           TOKEN: ${{ secrets[matrix.token] }}
+          TOKEN_NAME: ${{ matrix.token }}
+          PKG: ${{ matrix.package }}
         run: |
           if [ -n "$TOKEN" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::${{ matrix.token }} is unset — skipping the chunkr-${{ matrix.package }} publish. See PUBLISHING.md §1c-ter."
+            echo "::warning::$TOKEN_NAME is unset — skipping the chunkr-$PKG publish. See PUBLISHING.md §1c-ter."
           fi
       - name: Publish to PyPI
         if: >-
           steps.token.outputs.present == 'true' &&
-          (github.event_name != 'workflow_dispatch' || inputs.dry_run == false)
+          (github.event_name != 'workflow_dispatch' ||
+           (inputs.dry_run == false &&
+            (inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == matrix.package)))
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist-${{ matrix.package }}/
@@ -515,23 +627,34 @@ jobs:
   crates:
     name: Publish to crates.io
     needs: [validate, github]
+    # `github` is tag-only and skipped on workflow_dispatch; without always(),
+    # a manual `target=crates` recovery dispatch would be silently skipped.
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.dry_run == false &&
-      (inputs.target == 'all' || inputs.target == 'crates')
+      always() &&
+      needs.validate.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || needs.github.result == 'success') &&
+      (github.event_name != 'workflow_dispatch' ||
+       (inputs.dry_run == false && (inputs.target == 'all' || inputs.target == 'crates')))
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
     environment: crates-io
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
+      - uses: Swatinem/rust-cache@v2
       - name: cargo publish (dry-run gate first)
         run: cargo publish --locked --dry-run
       - name: cargo publish
-        run: cargo publish --locked --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        # --dry-run above already compiled and verified the packaged tarball.
+        run: cargo publish --locked --no-verify
 
   # ── 5c. npm via trusted publishing (OIDC) ──────────────────────────────
   # No secret: the job requests an id-token and npm CLI authenticates through
@@ -553,8 +676,8 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        needs.github.result == 'success') &&
       (github.event_name != 'workflow_dispatch' ||
-       inputs.dry_run == false &&
-       (inputs.target == 'all' || inputs.target == 'npm'))
+       (inputs.dry_run == false && (inputs.target == 'all' || inputs.target == 'npm')))
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
