@@ -7,7 +7,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
 
 use crate::prelude::*;
 
@@ -388,6 +388,46 @@ impl PySentenceChunker {
             chunker = chunker.with_max_characters(max_chars);
         }
         Self { inner: chunker }
+    }
+
+    pub fn chunk(&self, text: &str) -> PyResult<Vec<PyDocument>> {
+        self.inner
+            .chunk(text)
+            .map(wrap_docs)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn chunk_documents(&self, docs: Vec<PyRef<'_, PyDocument>>) -> PyResult<Vec<PyDocument>> {
+        chunk_docs_helper(&self.inner, docs)
+    }
+
+    pub fn par_chunk_documents(
+        &self,
+        docs: Vec<PyRef<'_, PyDocument>>,
+    ) -> PyResult<Vec<PyDocument>> {
+        par_chunk_docs_helper(&self.inner, docs)
+    }
+
+    pub fn par_chunk_texts(&self, texts: Vec<String>) -> PyResult<Vec<Vec<PyDocument>>> {
+        par_chunk_texts_helper(&self.inner, texts)
+    }
+}
+
+#[pyclass(name = "SubtitleChunker")]
+pub struct PySubtitleChunker {
+    inner: SubtitleChunker,
+}
+
+#[pymethods]
+impl PySubtitleChunker {
+    #[new]
+    #[pyo3(signature = (max_seconds=30.0, max_characters=1000))]
+    pub fn new(max_seconds: f64, max_characters: usize) -> Self {
+        Self {
+            inner: SubtitleChunker::new()
+                .with_max_seconds(max_seconds)
+                .with_max_characters(max_characters),
+        }
     }
 
     pub fn chunk(&self, text: &str) -> PyResult<Vec<PyDocument>> {
@@ -1813,25 +1853,32 @@ impl PyDirectoryLoader {
         Self { inner: loader }
     }
 
+    // Directory loading runs in parallel and may call registered table loaders
+    // (Python callables), so the GIL is released for the duration: otherwise a
+    // worker would wait for a GIL held by the thread waiting for that worker.
     #[pyo3(signature = (path))]
-    pub fn load(&self, path: &str) -> PyResult<Vec<PyDocument>> {
-        self.inner
-            .load_files(path)
+    pub fn load(&self, py: Python<'_>, path: &str) -> PyResult<Vec<PyDocument>> {
+        let documents = py.allow_threads(|| self.inner.load_files(path));
+        documents
             .map(wrap_docs)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     #[pyo3(signature = (path))]
-    pub fn load_and_chunk(&self, path: &str) -> PyResult<Vec<PyDocument>> {
-        self.inner
-            .load_and_chunk(path)
+    pub fn load_and_chunk(&self, py: Python<'_>, path: &str) -> PyResult<Vec<PyDocument>> {
+        let chunks = py.allow_threads(|| self.inner.load_and_chunk(path));
+        chunks
             .map(wrap_docs)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     #[pyo3(signature = (path))]
-    pub fn load_files_lenient(&self, path: &str) -> (Vec<PyDocument>, Vec<(String, String)>) {
-        let (docs, errors) = self.inner.load_files_lenient(path);
+    pub fn load_files_lenient(
+        &self,
+        py: Python<'_>,
+        path: &str,
+    ) -> (Vec<PyDocument>, Vec<(String, String)>) {
+        let (docs, errors) = py.allow_threads(|| self.inner.load_files_lenient(path));
         let docs = wrap_docs(docs);
         let errors = errors
             .into_iter()
@@ -1841,8 +1888,12 @@ impl PyDirectoryLoader {
     }
 
     #[pyo3(signature = (path))]
-    pub fn load_and_chunk_lenient(&self, path: &str) -> (Vec<PyDocument>, Vec<(String, String)>) {
-        let (docs, errors) = self.inner.load_and_chunk_lenient(path);
+    pub fn load_and_chunk_lenient(
+        &self,
+        py: Python<'_>,
+        path: &str,
+    ) -> (Vec<PyDocument>, Vec<(String, String)>) {
+        let (docs, errors) = py.allow_threads(|| self.inner.load_and_chunk_lenient(path));
         let docs = wrap_docs(docs);
         let errors = errors
             .into_iter()
@@ -2177,6 +2228,422 @@ pub fn load_pdf_pages(path: &str) -> PyResult<Vec<PyDocument>> {
         .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
+/// Extract documents from any supported file format, dispatched on the extension.
+///
+/// Structured formats keep their granularity: one `Document` per PDF page,
+/// worksheet, slide or EPUB chapter.
+#[pyfunction]
+#[pyo3(signature = (path))]
+pub fn load_documents(path: &str) -> PyResult<Vec<PyDocument>> {
+    crate::loader::auto::load_documents(path)
+        .map(wrap_docs)
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// Extract documents from an in-memory payload whose extension is known.
+#[pyfunction]
+#[pyo3(signature = (data, extension, source=None))]
+pub fn load_documents_from_bytes(
+    data: &[u8],
+    extension: &str,
+    source: Option<&str>,
+) -> PyResult<Vec<PyDocument>> {
+    crate::loader::auto::load_documents_from_bytes(data, extension, source)
+        .map(wrap_docs)
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// A Python callable bridged into the core table-source registry.
+struct PyTableSource {
+    name: String,
+    extensions: Vec<String>,
+    loader: Py<PyAny>,
+}
+
+impl crate::loader::table_source::TableSource for PyTableSource {
+    fn extensions(&self) -> Vec<String> {
+        self.extensions.clone()
+    }
+
+    fn load(
+        &self,
+        path: Option<&std::path::Path>,
+        bytes: Option<&[u8]>,
+        extension: &str,
+        source: Option<&str>,
+    ) -> Result<Vec<crate::loader::table_source::TableData>, ChunkrError> {
+        Python::with_gil(|py| self.call(py, path, bytes, extension, source)).map_err(|error| {
+            ChunkrError::ParseError(format!("table loader '{}': {error}", self.name))
+        })
+    }
+}
+
+impl PyTableSource {
+    fn call(
+        &self,
+        py: Python<'_>,
+        path: Option<&std::path::Path>,
+        bytes: Option<&[u8]>,
+        extension: &str,
+        source: Option<&str>,
+    ) -> PyResult<Vec<crate::loader::table_source::TableData>> {
+        // A path is preferred so the loader can stream; bytes are the fallback
+        // for `load_documents_from_bytes`.
+        let payload: Bound<'_, PyAny> = match (path, bytes) {
+            (Some(path), _) => PyString::new_bound(py, &path.to_string_lossy()).into_any(),
+            (None, Some(bytes)) => PyBytes::new_bound(py, bytes).into_any(),
+            (None, None) => PyBytes::new_bound(py, &[]).into_any(),
+        };
+        let raw = self.loader.call1(py, (payload, extension, source))?;
+        tables_from_python(raw.bind(py))
+    }
+}
+
+/// Convert the value a Python table loader returned into [`TableData`]s.
+///
+/// The expected shape is an iterable of mappings:
+/// `{"columns": [...], "rows": [[...]], "name": str?, "row_offset": int?}`
+/// where every cell is `str`, `int`, `float`, `bool` or `None`.
+fn tables_from_python(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Vec<crate::loader::table_source::TableData>> {
+    use crate::loader::table_source::TableData;
+
+    let mut tables = Vec::new();
+    for (table_index, item) in value.iter()?.enumerate() {
+        let item = item?;
+        let mapping = item.downcast::<PyDict>().map_err(|_| {
+            PyValueError::new_err(format!(
+                "table {table_index} must be a dict with 'columns' and 'rows'"
+            ))
+        })?;
+
+        let columns_value = mapping.get_item("columns")?.ok_or_else(|| {
+            PyValueError::new_err(format!("table {table_index} is missing 'columns'"))
+        })?;
+        let columns: Vec<String> = columns_value.extract().map_err(|_| {
+            PyValueError::new_err(format!(
+                "table {table_index} 'columns' must be a list of str"
+            ))
+        })?;
+        if columns.is_empty() {
+            continue;
+        }
+
+        let rows_value = mapping.get_item("rows")?.ok_or_else(|| {
+            PyValueError::new_err(format!("table {table_index} is missing 'rows'"))
+        })?;
+        let mut rows = Vec::new();
+        for (row_index, row_value) in rows_value.iter()?.enumerate() {
+            let row_value = row_value?;
+            let cells = row_value.iter().map_err(|_| {
+                PyValueError::new_err(format!(
+                    "table {table_index} row {row_index} must be a list of cells"
+                ))
+            })?;
+            let mut row = Vec::with_capacity(columns.len());
+            for (column_index, cell) in cells.enumerate() {
+                row.push(cell_text(&cell?, table_index, row_index, column_index)?);
+            }
+            if row.len() != columns.len() {
+                return Err(PyValueError::new_err(format!(
+                    "table {table_index} row {row_index} has {} cells, expected {}",
+                    row.len(),
+                    columns.len()
+                )));
+            }
+            rows.push(row);
+        }
+
+        let name = match mapping.get_item("name")? {
+            Some(name) if !name.is_none() => Some(name.extract::<String>()?),
+            _ => None,
+        };
+        let row_offset = match mapping.get_item("row_offset")? {
+            Some(offset) if !offset.is_none() => Some(offset.extract::<u64>()?),
+            _ => None,
+        };
+
+        tables.push(TableData {
+            name,
+            columns,
+            rows,
+            row_offset,
+        });
+    }
+
+    Ok(tables)
+}
+
+/// One cell as text: the core owns cell formatting so every tabular format
+/// renders identically.
+fn cell_text(
+    value: &Bound<'_, PyAny>,
+    table_index: usize,
+    row_index: usize,
+    column_index: usize,
+) -> PyResult<String> {
+    if value.is_none() {
+        return Ok(String::new());
+    }
+    if let Ok(text) = value.extract::<String>() {
+        return Ok(text);
+    }
+    if let Ok(flag) = value.extract::<bool>() {
+        return Ok(flag.to_string());
+    }
+    if let Ok(integer) = value.extract::<i64>() {
+        return Ok(integer.to_string());
+    }
+    if let Ok(float) = value.extract::<f64>() {
+        return Ok(float.to_string());
+    }
+    Err(PyValueError::new_err(format!(
+        "table {table_index} row {row_index} column {column_index}: cell must be str, int, float, bool or None, got {}",
+        value.get_type().name()?
+    )))
+}
+
+/// Register a table loader under `name`.
+///
+/// The loader is called as `loader(path_or_bytes, extension, source)` and
+/// returns an iterable of `{"columns", "rows", "name"?, "row_offset"?}`
+/// mappings. It replaces any source already claiming the same extensions.
+#[pyfunction]
+#[pyo3(signature = (name, extensions, loader))]
+pub fn register_table_loader(
+    name: &str,
+    extensions: Vec<String>,
+    loader: Py<PyAny>,
+) -> PyResult<()> {
+    let extensions = normalize_extensions(&extensions)?;
+    let callable = Python::with_gil(|py| loader.bind(py).is_callable());
+    if !callable {
+        return Err(PyValueError::new_err("table loader must be callable"));
+    }
+    crate::loader::table_source::register_table_source(
+        name,
+        Box::new(PyTableSource {
+            name: name.to_string(),
+            extensions,
+            loader,
+        }),
+    );
+    Ok(())
+}
+
+/// Remove a registered table loader. Returns True when one was removed.
+#[pyfunction]
+pub fn unregister_table_loader(name: &str) -> bool {
+    crate::loader::table_source::unregister_table_source(name)
+}
+
+/// Names of every registered table loader.
+#[pyfunction]
+pub fn table_loaders() -> Vec<String> {
+    crate::loader::table_source::table_sources()
+}
+
+/// Lower-case, dot-free, unique extensions; rejects empty input.
+fn normalize_extensions(extensions: &[String]) -> PyResult<Vec<String>> {
+    let mut normalized = Vec::new();
+    for extension in extensions {
+        let extension = extension
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        if extension.is_empty() {
+            return Err(PyValueError::new_err(
+                "table loader extensions must be non-empty",
+            ));
+        }
+        if !normalized.contains(&extension) {
+            normalized.push(extension);
+        }
+    }
+    if normalized.is_empty() {
+        return Err(PyValueError::new_err(
+            "table loader needs at least one extension",
+        ));
+    }
+    Ok(normalized)
+}
+
+/// Register a speech-to-text transcriber under `name`.
+///
+/// The callable is invoked as `transcriber(audio_bytes, format)` and returns an
+/// iterable of mappings: `{"start": float, "end": float, "text": str,
+/// "speaker": str?}` in seconds from the start of the audio. It replaces any
+/// transcriber already registered under the same name.
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+#[pyfunction]
+#[pyo3(signature = (name, transcriber))]
+pub fn register_transcriber(name: &str, transcriber: Py<PyAny>) -> PyResult<()> {
+    let callable = Python::with_gil(|py| transcriber.bind(py).is_callable());
+    if !callable {
+        return Err(PyValueError::new_err("transcriber must be callable"));
+    }
+    crate::audio::register_transcriber(
+        name,
+        Box::new(PyTranscriber {
+            name: name.to_string(),
+            transcriber,
+        }),
+    );
+    Ok(())
+}
+
+/// Remove a registered transcriber. Returns True when one was removed.
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+#[pyfunction]
+pub fn unregister_transcriber(name: &str) -> bool {
+    crate::audio::unregister_transcriber(name)
+}
+
+/// Names of every registered transcriber, in registration order.
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+#[pyfunction]
+pub fn transcribers() -> Vec<String> {
+    crate::audio::registered_transcribers()
+}
+
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+struct PyTranscriber {
+    name: String,
+    transcriber: Py<PyAny>,
+}
+
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+impl crate::audio::Transcriber for PyTranscriber {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+
+    fn transcribe(
+        &self,
+        source: &crate::audio::AudioSource<'_>,
+    ) -> Result<Vec<crate::audio::TranscriptSegment>, ChunkrError> {
+        Python::with_gil(|py| self.call(py, source)).map_err(|error| {
+            ChunkrError::ParseError(format!("transcriber '{}': {error}", self.name))
+        })
+    }
+}
+
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+impl PyTranscriber {
+    fn call(
+        &self,
+        py: Python<'_>,
+        source: &crate::audio::AudioSource<'_>,
+    ) -> PyResult<Vec<crate::audio::TranscriptSegment>> {
+        let raw = self
+            .transcriber
+            .call1(py, (PyBytes::new_bound(py, source.bytes), source.format))?;
+        segments_from_python(raw.bind(py))
+    }
+}
+
+/// Convert what a Python transcriber returned into timed segments.
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+fn segments_from_python(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Vec<crate::audio::TranscriptSegment>> {
+    use crate::audio::TranscriptSegment;
+
+    let mut segments = Vec::new();
+    for (index, item) in value.iter()?.enumerate() {
+        let item = item?;
+        // A mapping (the documented shape) or an object with those attributes,
+        // which is what a SDK's own segment class usually looks like.
+        let mapping = item.downcast::<pyo3::types::PyDict>().ok();
+        let get = |key: &str| -> PyResult<Option<Bound<'_, PyAny>>> {
+            match &mapping {
+                Some(mapping) => mapping.get_item(key),
+                None if item.hasattr(key)? => Ok(Some(item.getattr(key)?)),
+                None => Ok(None),
+            }
+        };
+
+        let start = get("start")?
+            .ok_or_else(|| PyValueError::new_err(format!("segment {index}: missing 'start'")))?
+            .extract::<f64>()?;
+        let end = get("end")?
+            .ok_or_else(|| PyValueError::new_err(format!("segment {index}: missing 'end'")))?
+            .extract::<f64>()?;
+        let text = get("text")?
+            .ok_or_else(|| PyValueError::new_err(format!("segment {index}: missing 'text'")))?
+            .extract::<String>()?;
+
+        if !(start.is_finite() && end.is_finite()) || end < start {
+            return Err(PyValueError::new_err(format!(
+                "segment {index}: expected 0 <= start <= end, got {start}..{end}"
+            )));
+        }
+        if text.trim().is_empty() {
+            // Models emit empty segments for silence; they carry no text to index.
+            continue;
+        }
+
+        let mut segment = TranscriptSegment::new(start, end, text);
+        if let Some(speaker) = get("speaker")? {
+            if !speaker.is_none() {
+                segment = segment.with_speaker(speaker.extract::<String>()?);
+            }
+        }
+        if let Some(words) = get("words")? {
+            if !words.is_none() {
+                segment = segment.with_words(words_from_python(&words)?);
+            }
+        }
+        segments.push(segment);
+    }
+
+    Ok(segments)
+}
+
+/// Per-word timings from a Python transcriber.
+///
+/// Accepts mappings or objects exposing `word`/`text` plus `start`/`end`, which is
+/// what faster-whisper, whisper.cpp wrappers and the hosted SDKs all return.
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+fn words_from_python(value: &Bound<'_, PyAny>) -> PyResult<Vec<crate::audio::WordTiming>> {
+    let mut words = Vec::new();
+    for (index, item) in value.iter()?.enumerate() {
+        let item = item?;
+        let mapping = item.downcast::<pyo3::types::PyDict>().ok();
+        let get = |key: &str| -> PyResult<Option<Bound<'_, PyAny>>> {
+            match &mapping {
+                Some(mapping) => mapping.get_item(key),
+                None if item.hasattr(key)? => Ok(Some(item.getattr(key)?)),
+                None => Ok(None),
+            }
+        };
+        let text = get("word")?
+            .or(get("text")?)
+            .ok_or_else(|| PyValueError::new_err(format!("word {index}: missing 'word'/'text'")))?
+            .extract::<String>()?;
+        let start = get("start")?
+            .ok_or_else(|| PyValueError::new_err(format!("word {index}: missing 'start'")))?
+            .extract::<f64>()?;
+        let end = get("end")?
+            .ok_or_else(|| PyValueError::new_err(format!("word {index}: missing 'end'")))?
+            .extract::<f64>()?;
+        if !(start.is_finite() && end.is_finite()) || end < start {
+            return Err(PyValueError::new_err(format!(
+                "word {index}: expected 0 <= start <= end, got {start}..{end}"
+            )));
+        }
+        words.push(crate::audio::WordTiming::new(text, start, end));
+    }
+    Ok(words)
+}
+
+/// File extensions handled by [`load_documents`], structured formats first.
+#[pyfunction]
+pub fn supported_extensions() -> Vec<String> {
+    crate::loader::auto::supported_extensions()
+}
+
 /// The `chunkr._core` Python native extension module.
 #[pymodule]
 #[pyo3(name = "_core")]
@@ -2186,6 +2653,7 @@ pub fn chunkr(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTokenChunker>()?;
     m.add_class::<PyHFTokenChunker>()?;
     m.add_class::<PySentenceChunker>()?;
+    m.add_class::<PySubtitleChunker>()?;
     m.add_class::<PyParagraphChunker>()?;
     m.add_class::<PySemanticChunker>()?;
     m.add_class::<PyPropositionChunker>()?;
@@ -2210,6 +2678,21 @@ pub fn chunkr(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDirectoryLoader>()?;
     m.add_function(wrap_pyfunction!(load_pdf, m)?)?;
     m.add_function(wrap_pyfunction!(load_pdf_pages, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::python::load_documents, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        crate::python::load_documents_from_bytes,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(crate::python::supported_extensions, m)?)?;
+    m.add_function(wrap_pyfunction!(register_table_loader, m)?)?;
+    m.add_function(wrap_pyfunction!(unregister_table_loader, m)?)?;
+    m.add_function(wrap_pyfunction!(table_loaders, m)?)?;
+    #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+    {
+        m.add_function(wrap_pyfunction!(register_transcriber, m)?)?;
+        m.add_function(wrap_pyfunction!(unregister_transcriber, m)?)?;
+        m.add_function(wrap_pyfunction!(transcribers, m)?)?;
+    }
     m.add_function(wrap_pyfunction!(pages_to_documents, m)?)?;
     m.add_function(wrap_pyfunction!(register_pdf_backend, m)?)?;
     m.add_function(wrap_pyfunction!(unregister_pdf_backend, m)?)?;

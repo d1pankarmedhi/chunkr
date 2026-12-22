@@ -89,6 +89,18 @@ class SentenceChunker:
     def par_chunk_documents(self, docs: List[Document]) -> List[Document]: ...
     def par_chunk_texts(self, texts: List[str]) -> List[List[Document]]: ...
 
+class SubtitleChunker:
+    """Chunks SRT/WebVTT tracks into time windows that never split a cue; every chunk carries start_time_s/end_time_s."""
+    def __init__(
+        self,
+        max_seconds: float = 30.0,
+        max_characters: int = 1000,
+    ) -> None: ...
+    def chunk(self, text: str) -> List[Document]: ...
+    def chunk_documents(self, docs: List[Document]) -> List[Document]: ...
+    def par_chunk_documents(self, docs: List[Document]) -> List[Document]: ...
+    def par_chunk_texts(self, texts: List[str]) -> List[List[Document]]: ...
+
 class ParagraphChunker:
     """Splits text across paragraph boundaries."""
     def __init__(
@@ -414,6 +426,61 @@ def pdf_backends() -> List[str]:
 
 def load_pdf(path: str) -> str: ...
 def load_pdf_pages(path: str) -> List[Document]: ...
+def load_documents(path: str) -> List[Document]: ...
+def load_documents_from_bytes(
+    data: bytes, extension: str, source: Optional[str] = None
+) -> List[Document]: ...
+def supported_extensions() -> List[str]: ...
+
+def register_table_loader(
+    name: str,
+    extensions: List[str],
+    loader: Any,
+) -> None:
+    """Register a tabular extractor for ``extensions`` under ``name``.
+
+    The loader is called as ``loader(path_or_bytes, extension, source)`` and
+    returns an iterable of ``{"columns": [...], "rows": [[...]], "name": str,
+    "row_offset": int}`` mappings (only ``columns`` and ``rows`` are required;
+    cells are ``str``, ``int``, ``float``, ``bool`` or ``None``). Chunkr renders
+    the table as Markdown and attaches the metadata itself, so an extension's
+    tables are indistinguishable from built-in spreadsheets. Loaders run for
+    :func:`load_documents` and ``DirectoryLoader``; ``pip install chunkr-tabular``
+    registers Parquet/Arrow this way.
+    """
+    ...
+
+def unregister_table_loader(name: str) -> bool:
+    """Remove a registered table loader; True when one was removed."""
+    ...
+
+def table_loaders() -> List[str]:
+    """Names of every registered table loader."""
+    ...
+
+def register_transcriber(name: str, transcriber: Any) -> None:
+    """Register a speech-to-text backend for audio files under ``name``.
+
+    The callable is invoked as ``transcriber(audio_bytes, format)`` and returns an
+    iterable of ``{"start": float, "end": float, "text": str, "speaker": str}``
+    mappings (or objects exposing those attributes), in seconds from the start of
+    the audio; ``speaker`` is optional, ``words`` may carry per-word timings
+    (``{"word"/"text", "start", "end"}`` — what faster-whisper, whisper.cpp, Deepgram,
+    AssemblyAI and Scribe return) and becomes flat ``word_count``/``first_word_s``/
+    ``last_word_s`` metadata, and empty-text segments are dropped. Chunkr decodes the audio for its duration
+    and speech measurement, then turns each segment into a document carrying
+    ``start_time_s``/``end_time_s`` so chunks can be cited back to a timestamp.
+    ``pip install chunkr-audio`` registers faster-whisper this way.
+    """
+    ...
+
+def unregister_transcriber(name: str) -> bool:
+    """Remove a registered transcriber; True when one was removed."""
+    ...
+
+def transcribers() -> List[str]:
+    """Names of every registered transcriber, in registration order."""
+    ...
 
 class DirectoryLoader:
     """Multi-threaded directory loader with automatic chunker routing by file extension."""

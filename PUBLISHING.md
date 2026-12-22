@@ -8,6 +8,7 @@ This repo ships **three artifacts from one codebase**:
 | Python wheels `chunkr-rs` | [PyPI](https://pypi.org/project/chunkr-rs/) | `pip install chunkr-rs` | `import chunkr` |
 | Wasm package `chunkr-wasm` | [npm](https://www.npmjs.com/package/chunkr-wasm) | `npm install chunkr-wasm` | `import { RecursiveChunker } from "chunkr-wasm"` |
 | Python package `chunkr-pdf` (the `chunkr-rs[pdf]` extension) | [PyPI](https://pypi.org/project/chunkr-pdf/) | `pip install chunkr-pdf` | `import chunkr_pdf` |
+| Python package `chunkr-tabular` (Parquet/Arrow for the dispatcher) | [PyPI](https://pypi.org/project/chunkr-tabular/) | `pip install chunkr-tabular` | `import chunkr_tabular` |
 
 Two workflows automate everything (see [.github/workflows/](.github/workflows/)):
 
@@ -16,10 +17,11 @@ Two workflows automate everything (see [.github/workflows/](.github/workflows/))
 | `ci.yml` | every PR + push to `main`/`develop` | fmt, clippy, rustdoc, Rust tests (linux/win/mac), Python binding tests (3.9–3.13), Wasm build + smoke test, version-sync check |
 | `release.yml` | **tag `vX.Y.Z` only** (or manual dispatch) | version gate → build wheels/sdist/wasm → wheel smoke test → GitHub Release → PyPI → crates.io → npm |
 
-> **Golden rule: tags are the release.** Never publish to a registry by hand
-> except to recover from an incident (and then say so in the release notes).
-> Everything that reaches PyPI / crates.io / npm must first exist as a git tag
-> with a green `release.yml` run attached.
+> **Golden rule: tags are the release, and tags are cut from `main` only.**
+> Never tag or release from `develop` or a feature/release branch, and never
+> publish to a registry by hand except to recover from an incident (and then say
+> so in the release notes). Everything that reaches PyPI / crates.io / npm must
+> first exist as a git tag on `main` with a green `release.yml` run attached.
 
 ---
 
@@ -80,7 +82,7 @@ reminder — this is the trap described above.
 Recovery for a failed npm publish is unchanged:
 `gh workflow run release.yml -f dry_run=false -f target=npm`.
 
-### 1c-bis. PyPI — `PYPI_API_TOKEN_PDF`
+### 1c-bis. PyPI — `PYPI_API_TOKEN_PDF`, `PYPI_API_TOKEN_TABULAR`, `PYPI_API_TOKEN_AUDIO`
 
 The `chunkr-pdf` extension is published by the same workflow but with its own
 token, because PyPI tokens only publish the project(s) they are scoped to.
@@ -105,6 +107,26 @@ so the first upload needs a token scoped to **Entire account**. Steps:
    the account-wide token. Rotating is a 2-minute job and shrinks the blast
    radius from "your whole account" to "this one project".
 
+The same holds for the other two extensions, which the base extras point at
+(`chunkr-rs[tabular]`, `chunkr-rs[audio]`):
+
+| package | secret | extra it backs | first-release scope |
+| :--- | :--- | :--- | :--- |
+| `chunkr-pdf` | `PYPI_API_TOKEN_PDF` | `chunkr-rs[pdf]` | Entire account, then project |
+| `chunkr-tabular` | `PYPI_API_TOKEN_TABULAR` | `chunkr-rs[tabular]`, `chunkr-tabular` | Entire account, then project |
+| `chunkr-audio` | `PYPI_API_TOKEN_AUDIO` | `chunkr-rs[audio]` | Entire account, then project |
+
+```bash
+gh secret set PYPI_API_TOKEN_TABULAR
+gh secret set PYPI_API_TOKEN_AUDIO
+```
+
+Both publish after the base package (their `chunkr-rs>=` floor has to resolve),
+skip the upload with a warning when their secret is unset, and use
+`skip-existing` so a base release whose extension did not change keeps the
+version already on PyPI instead of failing. An extension publishes on its own
+with a manual dispatch: `target=tabular` or `target=audio`.
+
 **Better long-term: no token at all.** PyPI supports Trusted Publishing (OIDC),
 including a *pending publisher* that can be registered before the project
 exists: PyPI → Account settings → Publishing → Add pending publisher → project
@@ -112,8 +134,8 @@ exists: PyPI → Account settings → Publishing → Add pending publisher → p
 environment `pypi`. The publish step then drops `password:` and the job gains
 `id-token: write`. The base package and crates.io still use tokens today; moving
 all three to OIDC removes every long-lived upload secret.
-3. Release order inside the pipeline is fixed: `pypi` (base) → `pypi-pdf`
-   (extension), because `chunkr-pdf` pins `chunkr-rs>=<version>`.
+3. Release order inside the pipeline is fixed: `pypi` (base) → `pypi-pdf` and
+   `pypi-extras` (extensions), because each extension pins `chunkr-rs>=<version>`.
 4. Until the secret exists, the `pypi-pdf` job still builds and smoke-tests the
    extension, then skips the upload with a warning — a base release is never
    blocked or half-failed by the extension's token.
@@ -154,10 +176,12 @@ all three to OIDC removes every long-lived upload secret.
 
 `chunkr-rs` / `chunkr` / `chunkr-wasm` share one version and one tag.
 
-`chunkr-pdf` versions independently (currently `0.x`) because it is a thin
-extension: it pins `chunkr-rs>=<base minor>` and the base extra
-(`chunkr-rs[pdf]`) pins `chunkr-pdf>=0.1`. Bump the extension only when its own
-code changes; bump its `chunkr-rs>=` floor when it starts using new core API.
+`chunkr-pdf`, `chunkr-tabular` and `chunkr-audio` version independently (all
+`0.x`) because they are thin extensions: each pins `chunkr-rs>=<base minor>` and
+the matching base extra pins the extension's floor (`chunkr-pdf>=0.1`,
+`chunkr-audio>=0.1.1`). Bump an extension only when its own code changes; bump
+its `chunkr-rs>=` floor when it starts using new core API. Uploads use
+`skip-existing`, so an unchanged extension keeps its published version.
 The two release together anyway — the workflow publishes whichever `chunkr-pdf`
 version is in `packages/chunkr-pdf/pyproject.toml`, and PyPI rejects a
 re-upload of an existing version, so bump it before every base release that
@@ -188,9 +212,10 @@ git checkout main && git pull
 # 1. Prep PR: bump version in all three manifests + changelog
 #    Cargo.toml, pyproject.toml, wasm/package.json  →  1.4.0
 #    CHANGELOG.md: move [Unreleased] → [1.4.0] - 2026-09-..
-#    Open PR → wait for ci.yml green → merge.
+#    Open PR targeting `main` → wait for ci.yml green → merge to `main`.
+#    (Never merge a release PR only into `develop`; all releases come from `main`.)
 
-# 2. Tag (ANNOTATED — carries the release title + notes) and push
+# 2. Tag from `main` (ANNOTATED — carries the release title + notes) and push
 git checkout main && git pull
 git tag -a v1.4.0 -m "Release v1.4.0: <short title>" -m "### Highlights
 - ...
@@ -214,6 +239,8 @@ git push origin v1.4.0
   The workflow extracts the title + notes from the tag object. Lightweight tags
   are **rejected** by the `validate` job on purpose — they carry no message and
   can't be audited later.
+- Never tag `develop` or a feature branch. Always merge to `main` first and
+  create the tag on `main` (then fast-forward/merge `main` back into `develop`).
 - Never move or delete a published tag. A wrong release is fixed by a *new*
   patch version, not by rewriting history (registries are append-only).
 
@@ -319,7 +346,7 @@ The release pipeline is ~20% of open-source maintenance. The rest:
 | Local Python bindings | `uv run maturin develop --features python && pytest tests/test_python_bindings.py -q` |
 | Local Wasm | `./scripts/build_wasm.sh && node tests/test_wasm_smoke.js` |
 | Dry-run a release build | `Actions → Release → Run workflow → dry_run: true` |
-| Ship a release | bump 3 manifests + changelog → merge → `git tag -a vX.Y.Z … && git push origin vX.Y.Z` |
+| Ship a release | bump 3 manifests + changelog → merge to `main` → `git tag -a vX.Y.Z … && git push origin vX.Y.Z` |
 | Recover PyPI/crates/npm incident | §5 above |
 
 *Last reviewed: 2026-09-05. If this doc and the workflows disagree, the
