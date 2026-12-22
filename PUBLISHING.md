@@ -17,10 +17,11 @@ Two workflows automate everything (see [.github/workflows/](.github/workflows/))
 | `ci.yml` | every PR + push to `main`/`develop` | fmt, clippy, rustdoc, Rust tests (linux/win/mac), Python binding tests (3.9–3.13), Wasm build + smoke test, version-sync check |
 | `release.yml` | **tag `vX.Y.Z` only** (or manual dispatch) | version gate → build wheels/sdist/wasm → wheel smoke test → GitHub Release → PyPI → crates.io → npm |
 
-> **Golden rule: tags are the release.** Never publish to a registry by hand
-> except to recover from an incident (and then say so in the release notes).
-> Everything that reaches PyPI / crates.io / npm must first exist as a git tag
-> with a green `release.yml` run attached.
+> **Golden rule: tags are the release, and tags are cut from `main` only.**
+> Never tag or release from `develop` or a feature/release branch, and never
+> publish to a registry by hand except to recover from an incident (and then say
+> so in the release notes). Everything that reaches PyPI / crates.io / npm must
+> first exist as a git tag on `main` with a green `release.yml` run attached.
 
 ---
 
@@ -211,9 +212,10 @@ git checkout main && git pull
 # 1. Prep PR: bump version in all three manifests + changelog
 #    Cargo.toml, pyproject.toml, wasm/package.json  →  1.4.0
 #    CHANGELOG.md: move [Unreleased] → [1.4.0] - 2026-09-..
-#    Open PR → wait for ci.yml green → merge.
+#    Open PR targeting `main` → wait for ci.yml green → merge to `main`.
+#    (Never merge a release PR only into `develop`; all releases come from `main`.)
 
-# 2. Tag (ANNOTATED — carries the release title + notes) and push
+# 2. Tag from `main` (ANNOTATED — carries the release title + notes) and push
 git checkout main && git pull
 git tag -a v1.4.0 -m "Release v1.4.0: <short title>" -m "### Highlights
 - ...
@@ -237,6 +239,8 @@ git push origin v1.4.0
   The workflow extracts the title + notes from the tag object. Lightweight tags
   are **rejected** by the `validate` job on purpose — they carry no message and
   can't be audited later.
+- Never tag `develop` or a feature branch. Always merge to `main` first and
+  create the tag on `main` (then fast-forward/merge `main` back into `develop`).
 - Never move or delete a published tag. A wrong release is fixed by a *new*
   patch version, not by rewriting history (registries are append-only).
 
@@ -342,7 +346,7 @@ The release pipeline is ~20% of open-source maintenance. The rest:
 | Local Python bindings | `uv run maturin develop --features python && pytest tests/test_python_bindings.py -q` |
 | Local Wasm | `./scripts/build_wasm.sh && node tests/test_wasm_smoke.js` |
 | Dry-run a release build | `Actions → Release → Run workflow → dry_run: true` |
-| Ship a release | bump 3 manifests + changelog → merge → `git tag -a vX.Y.Z … && git push origin vX.Y.Z` |
+| Ship a release | bump 3 manifests + changelog → merge to `main` → `git tag -a vX.Y.Z … && git push origin vX.Y.Z` |
 | Recover PyPI/crates/npm incident | §5 above |
 
 *Last reviewed: 2026-09-05. If this doc and the workflows disagree, the
