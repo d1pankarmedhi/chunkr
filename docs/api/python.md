@@ -1,13 +1,13 @@
 # Python API Reference
 
-Complete reference for classes and methods in the `chunkr` Python module (`chunkr-rs` on PyPI).
+Classes and methods in the `chunkr` module (`chunkr-rs` on PyPI).
 
 ---
 
 ## Data Structures
 
 ### `chunkr.Document`
-A container holding chunk text content and associated metadata.
+A chunk: its text and metadata.
 
 ```python
 class Document:
@@ -167,6 +167,22 @@ class HtmlChunker:
 
 ---
 
+## Audio
+
+### `chunkr.SubtitleChunker`
+```python
+class SubtitleChunker:
+    def __init__(
+        self,
+        max_seconds: float = 30.0,
+        max_characters: int = 1000,
+    ) -> None: ...
+    def chunk(self, text: str) -> List[Document]: ...
+    def chunk_documents(self, docs: List[Document]) -> List[Document]: ...
+```
+
+---
+
 ## RAG & Advanced Chunkers
 
 ### `chunkr.HierarchicalChunker`
@@ -253,10 +269,17 @@ class AgenticChunker:
 ### `chunkr.PDFLoader`
 ```python
 class PDFLoader:
-    def __init__(self) -> None: ...
-    def load_text(self, path: str) -> str: ...
+    def __init__(self, backend: Optional[str] = None, config: Optional[Dict[str, Any]] = None) -> None: ...
+    def load(self, path: str) -> str: ...
+    def load_from_file(self, path: str) -> str: ...
+    def load_from_bytes(self, data: bytes) -> str: ...
+    def load_document(self, path: str) -> Document: ...
+    def load_document_from_bytes(self, data: bytes) -> Document: ...
     def load_pages(self, path: str) -> List[Document]: ...
+    def load_pages_from_file(self, path: str) -> List[Document]: ...
     def load_pages_from_bytes(self, bytes_data: bytes) -> List[Document]: ...
+    @staticmethod
+    def available_backends() -> List[str]: ...
 ```
 
 ### `chunkr.DirectoryLoader`
@@ -264,12 +287,16 @@ class PDFLoader:
 class DirectoryLoader:
     def __init__(
         self,
-        extensions: Optional[List[str]] = None,
         recursive: bool = True,
+        extensions: Optional[List[str]] = None,
+        excludes: Optional[List[str]] = None,
         chunk_size: int = 1000,
         overlap: int = 150,
     ) -> None: ...
+    def load(self, directory_path: str) -> List[Document]: ...
     def load_and_chunk(self, directory_path: str) -> List[Document]: ...
+    def load_files_lenient(self, directory_path: str) -> Tuple[List[Document], List[Tuple[str, str]]]: ...
+    def load_and_chunk_lenient(self, directory_path: str) -> Tuple[List[Document], List[Tuple[str, str]]]: ...
 ```
 
 ### `chunkr.StreamChunker`
@@ -278,6 +305,22 @@ class StreamChunker:
     def __init__(self, chunk_size: int = 1000, overlap: int = 150) -> None: ...
     def chunk_text(self, text: str) -> List[Document]: ...
 ```
+
+### Module functions
+```python
+def load_documents(path: str) -> List[Document]: ...
+def load_documents_from_bytes(
+    data: bytes,
+    extension: str,
+    source: Optional[str] = None,
+) -> List[Document]: ...
+def supported_extensions() -> List[str]: ...
+```
+
+`load_documents` dispatches on the file extension (`pdf`, `xlsx`, `docx`, `pptx`, `epub`,
+`html`, `csv`, `json`, `srt`, `vtt`, `zip`, `tar`, `gz`, and others). `supported_extensions()`
+returns the list this build handles. One `Document` comes back per natural unit: page,
+worksheet, slide, chapter, cue, archive member, or transcript segment.
 
 ### `chunkr.ChunkPacker`
 ```python

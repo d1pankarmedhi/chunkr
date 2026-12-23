@@ -1,57 +1,72 @@
 # Loaders & Streaming
 
-Chunkr provides high-speed native document loaders and constant-memory streaming utilities designed to handle large-scale document collections and multi-gigabyte files.
+Native document loaders and a constant-memory stream reader for large files.
 
 ---
 
-## PDFLoader (Native High-Speed Parsing)
+## PDFLoader (native PDF parsing)
 
-Traditional PDF ingestion in Python relies on `pypdf` (which is pure Python and slow) or PyMuPDF/Poppler (which introduce external binary dependencies).
+`pypdf` is pure Python and parses byte arrays in a loop; PyMuPDF and Poppler need
+compiled C libraries. Chunkr's `PDFLoader` uses the Rust `lopdf` crate and needs no
+external binary.
 
-Chunkr provides a built-in Rust PDF parser based on `lopdf`. It delivers **~700 pages per second (measured)** — **13.2x faster than `pypdf`** (measured) and **1.5x faster than PyMuPDF** (measured).
+On the committed benchmark (2,066-page, 19.92 MB book, Apple M4) the fast backend
+extracts at 2,940 pages/s, against 830 pages/s for PyMuPDF and 175 pages/s for pypdf. The
+same book finishes end to end with `RecursiveChunker` in 764 ms, against 2,546 ms for
+PyMuPDF plus LangChain and 11,713 ms for pypdf plus LangChain. See
+[Benchmarks](../benchmarks/performance.md) and the raw run in
+`benchmarks/results/pdf-20261011-010843.json`.
+
+The fast backend reads only part of the text in PDFs that address glyphs instead of
+characters (Identity-H encoding). Install `chunkr-rs[pdf]` to get the liteparse backend,
+which recovers 99.6% of the words on the same book. [Parser & OCR Backends](../backends.md)
+explains the backends and the OCR gate.
 
 ### Methods
 
-- `load_text(path: str) -> str`: Extracts the full text of the entire document as a single string.
-- `load_pages(path: str) -> List[Document]`: Extracts each page as an independent `Document` object with `page_number` in `metadata`.
-- `load_pages_from_bytes(bytes_data: bytes) -> List[Document]`: Extracts pages from an in-memory byte buffer (ideal for API uploads or WebAssembly).
+- `load(path: str) -> str`: full document text as one string.
+- `load_pages(path: str) -> List[Document]`: one `Document` per page, with `page_number` in `metadata`.
+- `load_document(path: str) -> Document`: all pages in one `Document`.
+- `available_backends()`: names this build can use (`fast`, `auto`, `liteparse`, plus registered plugins).
+- `load_pages_from_bytes(bytes_data: bytes) -> List[Document]`: pages from an in-memory buffer (API uploads, WebAssembly).
 
-### Python Usage
+### Python usage
 
 ```python
 import chunkr
 
 loader = chunkr.PDFLoader()
 
-# 1. Extract full document text in one fast call
-full_text = loader.load_text("annual_report.pdf")
+# 1. Full document text
+full_text = loader.load("annual_report.pdf")
 
-# 2. Extract page-by-page Document objects
+# 2. One Document per page
 pages = loader.load_pages("annual_report.pdf")
 print(f"Loaded {len(pages)} pages.")
 print(f"Page 1 metadata: {pages[0].metadata}")
 # {'page_number': 1, 'source': 'annual_report.pdf'}
 
-# 3. In-memory buffer extraction (e.g. from FastAPI file upload)
+# 3. In-memory buffer (for example a FastAPI upload)
 # pages = loader.load_pages_from_bytes(uploaded_file_bytes)
 
-# 4. Multi-threaded batch chunking across all pages
+# 4. Chunk all pages across threads
 chunker = chunkr.RecursiveChunker(chunk_size=800, overlap=100)
 chunks = chunker.par_chunk_documents(pages)
 ```
 
 ---
 
-## DirectoryLoader (Auto-Routing Ingestion)
+## DirectoryLoader (routing by extension)
 
-The `DirectoryLoader` scans directories recursively, filters files by extension, and automatically routes each file to its optimal chunker:
-- `.pdf` ➔ `PDFLoader` + `RecursiveChunker`
-- `.md` ➔ `MarkdownChunker`
-- `.csv`, `.tsv` ➔ `TableChunker`
-- `.py`, `.rs` ➔ `AstCodeChunker`
-- `.json` ➔ `JsonChunker`
-- `.html` ➔ `HtmlChunker`
-- `.txt`, other ➔ `RecursiveChunker`
+`DirectoryLoader` walks a directory, filters by extension, and sends each file to the
+chunker for that type:
+- `.pdf` -> `PDFLoader` + `RecursiveChunker`
+- `.md` -> `MarkdownChunker`
+- `.csv`, `.tsv` -> `TableChunker`
+- `.py`, `.rs` -> `AstCodeChunker`
+- `.json` -> `JsonChunker`
+- `.html` -> `HtmlChunker`
+- `.txt` and anything else -> `RecursiveChunker`
 
 ```python
 import chunkr
@@ -61,20 +76,19 @@ dir_loader = chunkr.DirectoryLoader(
     recursive=True
 )
 
-# Load and chunk all files in the target folder
 chunks = dir_loader.load_and_chunk("./knowledge_base")
 print(f"Ingested {len(chunks)} total chunks from directory.")
 ```
 
 ---
 
-## StreamChunker (Constant-Memory Streaming)
+## StreamChunker (constant-memory streaming)
 
-When processing multi-gigabyte log files, database dumps, or real-time streaming sockets, loading entire documents into RAM can cause Out-Of-Memory (OOM) fatal crashes.
+Reading a multi-gigabyte log file into a Python string allocates the whole file in RAM
+before chunking starts. `StreamChunker` keeps a sliding window instead, so memory use
+does not grow with file size.
 
-`StreamChunker` operates with a sliding window buffer, maintaining a **constant memory footprint** regardless of file size.
-
-### Python Usage
+### Python usage
 
 ```python
 import chunkr
@@ -84,12 +98,11 @@ streamer = chunkr.StreamChunker(
     overlap=150
 )
 
-# Stream from text or generator
 for chunk in streamer.chunk_text(massive_text_string):
     process_chunk(chunk)
 ```
 
-### Rust Usage
+### Rust usage
 
 ```rust
 use chunkr::prelude::*;
@@ -97,7 +110,7 @@ use chunkr::prelude::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let streamer = StreamChunker::new(1000, 150)?;
 
-    // Streams chunks one-by-one from a file without loading the whole file into RAM
+    // Yields chunks from a file without loading the whole file into RAM
     let stream_iter = streamer.chunk_file("multi_gigabyte_dump.log")?;
 
     for chunk_result in stream_iter {

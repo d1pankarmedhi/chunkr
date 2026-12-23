@@ -1,6 +1,7 @@
 # CLI Reference
 
-Chunkr ships with a standalone, high-performance CLI binary (`chunkr`) designed for shell pipelines, background batch processing, and UNIX-style composition.
+The `chunkr` binary runs the chunkers from the command line for shell pipelines and
+batch jobs.
 
 ---
 
@@ -37,7 +38,7 @@ If `[INPUT]` is omitted or set to `-`, Chunkr reads from `STDIN`.
 | Option | Flag | Type / Choices | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `[INPUT]` | Positional | `string` | `STDIN` | Input file path, directory path, or `-` for STDIN. |
-| `--strategy` | `-s` | `recursive`, `token`, `sentence`, `paragraph`, `markdown`, `table`, `json`, `html`, `late`, `stream`, `dir` | `recursive` | Chunking algorithm to execute. |
+| `--strategy` | `-s` | `recursive`, `token`, `sentence`, `paragraph`, `markdown`, `table`, `json`, `html`, `late`, `stream`, `dir` | `recursive` | Chunking strategy to run. |
 | `--chunk-size` | `-c` | `integer` | `1000` | Target chunk size (characters or tokens depending on strategy). |
 | `--overlap` | `-o` | `integer` | `150` | Chunk overlap (characters or tokens). |
 | `--format` | `-f` | `jsonl`, `json`, `text` | `jsonl` | Output serialization format. |
@@ -53,6 +54,23 @@ If `[INPUT]` is omitted or set to `-`, Chunkr reads from `STDIN`.
 | `--min-alpha-ratio` | `<RATIO>` | Filters out chunks with lower than `<RATIO>` alphanumeric density (e.g. `0.5`). |
 | `--dedup` | Flag | Deduplicates identical chunks. |
 | `--enrich` | Flag | Enriches chunks with SHA-256 content hashes, char counts, and deterministic IDs. |
+
+### Audio options
+
+Available in builds with the `audio` feature.
+
+| Flag | Argument | Description |
+| :--- | :--- | :--- |
+| `--asr` | `<MODEL>` | Transcribe audio with a local whisper.cpp build. |
+| `--offline` | Flag | Skip the model download and fail if the model is not cached. |
+
+### Subcommands
+
+| Command | Description |
+| :--- | :--- |
+| `chunkr models list` | Show the pinned speech models, their size, and whether each is downloaded. |
+| `chunkr models pull <MODEL>...` | Download models and verify size and SHA-256. |
+| `chunkr models dir` | Print the model cache directory. |
 
 ---
 

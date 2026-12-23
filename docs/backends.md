@@ -14,10 +14,10 @@ in this repository's worktree; see [Sources](#sources).
 
 1. There are **two different plug points**, and mixing them up is the main
    design risk:
-   - **OCR engines** — word-level: `page image -> [{text, bbox, confidence}]`.
+   - **OCR engines**, word-level: `page image -> [{text, bbox, confidence}]`.
      They *augment* a parse; layout, reading order and table reconstruction stay
      in the parser.
-   - **Parser backends** — page-level: `document -> [{text | markdown, blocks}]`.
+   - **Parser backends**, page-level: `document -> [{text | markdown, blocks}]`.
      They *replace* the parse (VLM OCR, docling, MinerU, Mistral OCR, …).
 2. `chunkr` already has the parser-backend registry (`register_pdf_backend`
    + `pages_to_documents`). The missing half is the **OCR engine registry**.
@@ -74,7 +74,7 @@ Built-in engines in the crate:
 Runtime, presets `ppocr_v6_tiny` / `ppocr_v6_small` / `ppocr_v6_medium`
 (also PP-OCRv4 with per-language dictionaries). Presets download det/rec/dict
 models from ModelScope, SHA-256 verified, cached in `$OAR_HOME` (`~/.oar`).
-**Pair the recognizer with its matching dictionary** — a mismatch silently
+**Pair the recognizer with its matching dictionary**: a mismatch silently
 produces garbled text (upstream README).
 
 ### 2.2 liteparse HTTP OCR protocol (language-independent, runtime)
@@ -93,7 +93,7 @@ produces garbled text (upstream README).
   sideways/vertical text instead of flattening it into body lines.
 - Client side: retries with backoff on transient failures, optional hedged
   duplicates (`ocr_hedge_delays_ms`, e.g. `[0, 250]` = send two, take the first
-  reply) — useful for slow cloud APIs; `ocr_failure_fatal` decides whether an
+  reply), useful for slow cloud APIs; `ocr_failure_fatal` decides whether an
   OCR failure fails the page or the whole parse.
 - OCR words are merged into the text layer (`src/ocr_merge.rs`), preferring the
   embedded text where it exists; OCR is what fills scanned/garbled regions.
@@ -112,7 +112,7 @@ Upstream reference servers (ports 8828 / 8829 / 8830):
 kwargs: `ocr_enabled`, `ocr_server_url`, `ocr_server_headers`, `ocr_language`,
 `tessdata_path`, `ocr_failure_fatal`, `ocr_hedge_delays_ms` (plus `dpi`,
 `num_workers`, `pool_size`, `parse_timeout`). **No callable OCR engine** (only
-wasm has an `ocrEngine` callback), and the wheel bundles Tesseract only — no
+wasm has an `ocrEngine` callback), and the wheel bundles Tesseract only: no
 PP-OCR/ONNX engine (checked with `strings` on `_liteparse.abi3.so`).
 
 Two capabilities make a Python-side engine plug-in possible anyway:
@@ -186,7 +186,7 @@ Word-level engines (fit the OCR contract):
 | --- | --- | --- | --- | --- |
 | Tesseract 5 | Apache-2.0 | already in liteparse | words + boxes | weakest on CJK, handwriting, noisy scans |
 | PP-OCRv5 / PP-OCRv6 (PaddleOCR) | Apache-2.0 | `paddleocr` + `paddlepaddle` (heavy), or ONNX via `oar-ocr` / RapidOCR | polygons + scores | best CJK, strong general accuracy, 2-3x faster than EasyOCR per upstream |
-| RapidOCR | Apache-2.0 | `rapidocr` (ONNX, ~27 MB wheel incl. small models), CPU-friendly | polygons + scores | PaddleOCR models without the Paddle runtime — best "light local" option |
+| RapidOCR | Apache-2.0 | `rapidocr` (ONNX, ~27 MB wheel incl. small models), CPU-friendly | polygons + scores | PaddleOCR models without the Paddle runtime; best "light local" option |
 | EasyOCR | Apache-2.0 | `easyocr` (torch) | polygons + scores | 80+ languages, torch dependency |
 | Surya OCR 2 | code Apache-2.0, **weights OpenRAIL** | 650M VLM; llama.cpp CPU or vLLM GPU | HTML/blocks + boxes | strong multilingual; check weight terms before bundling |
 | Azure Document Intelligence / Google Document AI / AWS Textract | commercial | HTTPS API | words + polygons (+ markdown) | conform to the OCR spec via an adapter; per-page cost |
@@ -307,7 +307,7 @@ handling, merge and table reconstruction exactly as for a remote server.
 Why this and not our own merge:
 
 - Reuses `ocr_merge.rs` (rotation, reading order, text-layer preference, table
-  interaction) — reimplementing it in Python would fork the intelligence.
+  interaction). Reimplementing it in Python would fork the intelligence.
 - Works for cloud APIs (the adapter is the "engine"), including auth and retry.
 - No new dependency, no port to configure, loopback-only, thread-safe by lock.
 
@@ -325,7 +325,7 @@ Adapters shipped (`chunkr_pdf._ocr`), each ~15-40 lines:
 | `paddleocr()` | `paddleocr` (Paddle) | `chunkr-pdf[ocr-paddle]` |
 | `easyocr()` | `easyocr` (torch) | `chunkr-pdf[ocr-easyocr]` |
 | `surya()` | `surya-ocr` (llama.cpp/vLLM) | `chunkr-pdf[ocr-surya]` |
-| `mistral(api_key=...)`, `azure(...)`, `textract(...)`, `documentai(...)` | vendor HTTPS APIs | none (stdlib `urllib`) — **not written yet (P3)** |
+| `mistral(api_key=...)`, `azure(...)`, `textract(...)`, `documentai(...)` | vendor HTTPS APIs | none (stdlib `urllib`). **Not written yet (P3)** |
 | `vllm(base_url, model)` | OpenAI-compatible VLM endpoint | none |
 
 Usage:
@@ -351,7 +351,7 @@ PDFLoader(backend="olmocr")
 Today `auto` == `always`. Proposed implementation in the core:
 
 1. Cheap pass: `is_complex()` → per-page `needs_ocr` + `reasons`.
-2. Gate on reasons, not the boolean — on our fixtures every page is flagged
+2. Gate on reasons, not the boolean: on our fixtures every page is flagged
    (`EmbeddedImages`/`VectorText` fire on digital pages), so the default gate is
    `{Scanned, NoText, SparseText, Garbled}` with a configurable override:
    `ocr.auto_reasons`, `ocr.auto_min_chars`.
@@ -384,7 +384,7 @@ error, not a silent CPU fallback. Document that tradeoff in the README matrix.
   A Python engine that is not thread-safe should declare `concurrency=1` and the
   proxy will serialize with a lock (a queue if we later add warming pools).
 - Failures: `failure_fatal=false` + `fallback="fast"` should mean "OCR failed,
-  fall back to the fast extractor for that page" — the existing
+  fall back to the fast extractor for that page", the existing
   `junk_guard="fallback_fast"` already flags that condition; wire them together
   so a dead OCR server cannot silently produce an empty document.
 - Cost/latency: `hedge_delays_ms` cuts cloud tail latency; `ocr.backend` +
@@ -398,7 +398,7 @@ error, not a silent CPU fallback. Document that tradeoff in the README matrix.
 | --- | --- | --- |
 | --- | --- | --- |
 | ~~**P1**~~ **done** | `ocr.backend` + validation + `register_ocr_backend` registry + loopback proxy + `rapidocr`/`paddleocr`/`easyocr`/`surya` adapters + reason-gated `mode="auto"` + docs | 28 extension tests (proxy conformance incl. 400/500/504 paths, engine-shape normalisation, gating with zero OCR calls on a digital document, real RapidOCR over a rasterised page) and 7 Rust tests (`select_ocr_pages`, engine call counts per mode, `with_ocr_engine`, validation errors) |
-| ~~**P2**~~ **done (engine + hook)** | Rust `pdf-ocr-ppocr*` features + `PdfParser::with_ocr_engine`. Still open: CLI `--ocr-backend`. | `pdf-ocr-ppocr` compiles; `ocr.ppocr.device` is checked against the compiled accelerator; an opt-in test (`CHUNKR_PPOCR_E2E=<page.png>`) runs the real ONNX engine over a rasterised page and recovers the page's text — 0.20 s warm in release, models cached in `$OAR_HOME` (6.2 MB for `tiny`), which is also why `mode="auto"` builds the engine only after the gate selects pages. Upstream detail: `oar-ocr-core` 0.8.1 only builds against `ort` rc.12, so the feature carries a documented `ort = "=2.0.0-rc.12"` version pin; PP-OCR also ignores `ocr.language` (the model + dictionary fix the language). |
+| ~~**P2**~~ **done (engine + hook)** | Rust `pdf-ocr-ppocr*` features + `PdfParser::with_ocr_engine`. Still open: CLI `--ocr-backend`. | `pdf-ocr-ppocr` compiles; `ocr.ppocr.device` is checked against the compiled accelerator; an opt-in test (`CHUNKR_PPOCR_E2E=<page.png>`) runs the real ONNX engine over a rasterised page and recovers the page's text in 0.20 s warm in release, models cached in `$OAR_HOME` (6.2 MB for `tiny`), which is also why `mode="auto"` builds the engine only after the gate selects pages. Upstream detail: `oar-ocr-core` 0.8.1 only builds against `ort` rc.12, so the feature carries a documented `ort = "=2.0.0-rc.12"` version pin; PP-OCR also ignores `ocr.language` (the model + dictionary fix the language). |
 | **P3** *in progress* | ~~page-level parser adapters~~ **done**: `chunkr_pdf.parsers` ships `docling` (docling-serve `/v1/convert/file`, structured `json_content` grouped by `prov.page_no`), `mistral` (`/v1/ocr`, page markdown) and `vlm` (any OpenAI-compatible vision endpoint, pages rasterised through liteparse screenshots), plus a markdown→blocks converter so structured output and raw passthrough both work. Still open: word-level cloud OCR adapters (Azure/Textract/DocAI). | mock-service tests cover request shape, page grouping, level preservation, raw-markdown passthrough, HTTP errors and unreachability; the default VLM renderer is exercised against a real PDF. Live services are **not** exercised (they need credentials/containers), which the README states. |
 | **P4** | capability metadata + `backend="auto"` routing (language/device/cost hints). ~~OCR quality benchmark~~ **done**: `benchmarks/ocr_accuracy.py` rasterises fixture pages, OCRs them, and reports `char_sim`/`token_recall`/latency per engine against the page's own text layer (numbers in `benchmarks/README.md`). | benchmark script + README matrix |
 
@@ -412,7 +412,7 @@ with a dev-only dep) checked in next to `deck_16p.pdf`.
 
 1. **Naming**: `ocr.backend` vs `ocr.engine` (upstream calls it an engine). The
    registry would be `register_ocr_backend` either way.
-2. **P1 scope**: ship the Python loopback proxy (my recommendation — it is what
+2. **P1 scope**: ship the Python loopback proxy (my recommendation: it is what
    makes "any OCR engine" true for Python users), or only expose the existing
    HTTP-server route and document the reference servers?
 3. **Native PP-OCR**: does the Rust feature set (`pdf-ocr-ppocr` +
@@ -421,14 +421,14 @@ with a dev-only dep) checked in next to `deck_16p.pdf`.
 4. **`mode="auto"` semantics**: ~~change `auto` to the reason-gated behaviour
    (fixes a silent "auto == always"), or add `mode="adaptive"` and leave `auto`
    alone?~~ **Decided**: `auto` is reason-gated, `always`/`server` unchanged.
-   The default gate is `scanned`/`no-text`/`garbled` only — `sparse-text`,
+   The default gate is `scanned`/`no-text`/`garbled` only; `sparse-text`,
    `embedded-images` and `vector-text` fired on healthy digital pages on both
    fixtures. Note the reason strings arrive hyphenated (`sparse-text`) while
    Tesseract-era docs may say `sparse_text`; both normalise to the same signal.
 5. **Adapters to ship in P1**: RapidOCR (lightest, recommended default for a
    real engine) + PaddleOCR (best CJK) + EasyOCR, or start with one?
 6. **Extras layout**: per-engine extras inside `chunkr-pdf`
-   (`chunkr-pdf[ocr-paddle]`, `[ocr-rapid]`, …) — confirm the naming scheme.
+   (`chunkr-pdf[ocr-paddle]`, `[ocr-rapid]`, …) ; confirm the naming scheme.
 7. **Definition of done for P1**: which fixture set (scanned + mixed-language?)
    and what accuracy bar (e.g. ≥99% of reference text on a clean scan) counts as
    passing.
@@ -437,8 +437,8 @@ with a dev-only dep) checked in next to `deck_16p.pdf`.
 
 ## Sources
 
-- liteparse OCR API spec — `https://github.com/run-llama/liteparse/blob/main/OCR_API_SPEC.md`
-- liteparse reference servers — `https://github.com/run-llama/liteparse/tree/main/ocr` (`easyocr`, `paddleocr`, `suryaocr`)
+- liteparse OCR API spec: `https://github.com/run-llama/liteparse/blob/main/OCR_API_SPEC.md`
+- liteparse reference servers: `https://github.com/run-llama/liteparse/tree/main/ocr` (`easyocr`, `paddleocr`, `suryaocr`)
 - liteparse crate source examined locally: `src/ocr/{mod,tesseract,oar,http_simple}.rs`, `src/parser.rs`, `README.md` (Custom OCR Engine, Document Complexity)
 - `oar-ocr` crate metadata (Apache-2.0, ONNX, accel features): `https://crates.io/crates/oar-ocr`
 - PaddleOCR 3.x quick start / PP-StructureV3: `https://www.paddleocr.ai/latest/en/quick_start.html`, `https://www.paddleocr.ai/latest/en/version3.x/pipeline_usage/PP-StructureV3.html`
@@ -447,4 +447,4 @@ with a dev-only dep) checked in next to `deck_16p.pdf`.
 - docling OCR options: `https://docling-project.github.io/docling/concepts/OCR/`; `docling-serve` API: `https://pypi.org/project/docling-serve/`
 - MinerU: `https://github.com/opendatalab/MinerU` (AGPL-style license); marker: `https://github.com/datalab-to/marker` (Apache-2.0); olmOCR: `https://github.com/allenai/olmocr` (Apache-2.0)
 - Mistral OCR: `https://docs.mistral.ai/studio/document-processing/basic_ocr`, `https://mistral.ai/news/ocr-4/`
-- License data pulled from the GitHub license API for each repository (see the tables above; dots.ocr has no detected license — treat as unverified)
+- License data pulled from the GitHub license API for each repository (see the tables above; dots.ocr has no detected license, so treat it as unverified)

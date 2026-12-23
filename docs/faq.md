@@ -1,95 +1,136 @@
-# Frequently Asked Questions (FAQ)
+# Frequently Asked Questions
 
-Everything you need to know about Chunkr, chunking algorithms, RAG optimization, performance, and deployment.
+Answers about package naming, chunking strategy choices, performance, file formats, and
+deployment. Numbers come from the runs in
+[`benchmarks/results/`](https://github.com/d1pankarmedhi/chunkr/tree/main/benchmarks/results);
+see [Benchmarks](benchmarks/performance.md) for the full tables.
 
 ---
 
-## 📦 Installation & Package Identity
+## Installation & package identity
 
 ### Why is the package registered as `chunkr-rs` on PyPI but imported as `chunkr`?
-On the Python Package Index (PyPI), the name `chunkr` was previously occupied by an older, unmaintained OCR utility. To avoid name collisions and protect users from unintended packages, the native Python package is registered under **`chunkr-rs`**:
+The name `chunkr` on PyPI belongs to an older, unmaintained OCR utility. To avoid a
+collision, the Python package is published as **`chunkr-rs`**:
+
 ```bash
 pip install chunkr-rs
 ```
-Inside your Python code, the top-level module is cleanly registered as `chunkr`:
+
+The module you import is `chunkr`:
+
 ```python
 import chunkr
 ```
-In the Rust ecosystem (`crates.io`), the crate is simply named `chunkr`:
+
+The Rust crate on crates.io is named `chunkr`:
+
 ```toml
 [dependencies]
-chunkr = "1.4"
+chunkr = "1.7"
 ```
 
 ### Do I need a Rust compiler installed to use Chunkr in Python?
-**No.** Pre-compiled binary wheels built with Maturin and PyO3 C-ABI are distributed on PyPI for:
-- Linux (`x86_64` glibc & musl, `aarch64` ARM64)
-- macOS (`x86_64` Intel, `arm64` Apple Silicon M1/M2/M3/M4)
+No. Pre-compiled wheels are published on PyPI for:
+- Linux (`x86_64` glibc and musl, `aarch64`)
+- macOS (`x86_64`, `arm64`)
 - Windows (`x86_64`)
-- Python versions 3.8 through 3.13
+- Python 3.8 through 3.13
 
-When you run `pip install chunkr-rs`, pip downloads the pre-built native wheel for your OS and Python version instantly. A Rust compiler is only necessary if you are compiling from source or targeting custom embedded architectures.
+`pip install chunkr-rs` downloads the wheel for your platform. A Rust toolchain is only
+needed when building from source or targeting an architecture without a wheel.
 
 ### Can I install Chunkr in an air-gapped or offline production environment?
-Yes. You can download the `.whl` wheel for your target operating system from PyPI or build a wheel on a connected machine:
+Yes. Download the `.whl` for your target platform from PyPI, or build one on a connected
+machine:
+
 ```bash
 maturin build --release
 ```
-Transfer the generated `.whl` file from `target/wheels/` to your target machine and install with `pip install chunkr_rs-*.whl`.
+
+Copy the wheel from `target/wheels/` to the target machine and run
+`pip install chunkr_rs-*.whl`.
 
 ---
 
-## 🧠 Chunking Concepts & Strategy Selection
+## Chunking concepts and strategy selection
 
 ### How should I choose between character-based and token-based chunking?
-- **Use Character Chunking (`RecursiveChunker`)** if:
-  - Throughput is your primary bottleneck (~580 MB/s).
-  - You are feeding models with large context windows (e.g. 128k+ tokens) where an approximate token count is sufficient.
-  - You want the most natural, human-readable semantic splits (paragraphs and sentences).
-- **Use Token Chunking (`TokenChunker` / `HFTokenChunker`)** if:
-  - You have strict token budget constraints (e.g. embedding models with 512 or 8,192 token maximum limits).
-  - You need deterministic token counts to avoid API errors from OpenAI, Anthropic, or Hugging Face.
-  - As a rule of thumb: for English prose, 1 token is roughly 4 characters (or ~0.75 words).
+- **Character chunking (`RecursiveChunker`)** when throughput matters and an approximate
+  token count is acceptable, for example with models that take 128k tokens of context,
+  or when natural paragraph and sentence boundaries matter more than exact counts.
+- **Token chunking (`TokenChunker`, `HFTokenChunker`)** when an embedding model or API
+  enforces a token limit (512 or 8,192, for example) and the count must be exact.
+- Rough rule for English prose: one token is about four characters or 0.75 words.
 
-### How does chunk overlap work? Does it create duplicate tokens?
-Chunk overlap ensures that contextual continuity is preserved across chunk boundaries. When a key fact spans the boundary between Chunk A and Chunk B:
-- Without overlap, the fact might be split mid-sentence (e.g. subject in Chunk A, predicate in Chunk B), causing both chunks to fail vector search.
-- With overlap (e.g., `overlap=50` characters or `overlap=20` tokens), the trailing portion of Chunk A is repeated at the beginning of Chunk B.
-- *Best practice*: Set overlap to 10%–20% of your `chunk_size`. Higher overlap increases storage and embedding cost; lower overlap risks boundary truncation.
+### How does chunk overlap work? Does it duplicate text?
+Overlap repeats the tail of one chunk at the start of the next so a fact that spans a
+boundary appears whole in the following chunk. Without overlap, a split mid-sentence can
+leave the subject in one chunk and the verb in another, and neither chunk may retrieve
+well.
 
-### What is Late Chunking and why is it superior to standard chunking?
-In traditional chunking, text is split **before** embedding:
-1. `Document ➔ Split into Chunks ➔ Embed Chunks Individually ➔ Vector DB`
-In this model, each chunk is encoded in total isolation. If Chunk 2 refers to `"it"` or `"the aforementioned agreement"`, the embedding model cannot know what `"it"` refers to because Chunk 1's context is absent.
+With `overlap=50`, the last 50 characters of a chunk are repeated at the start of the
+next. A useful starting point is 10% to 20% of `chunk_size`: more overlap costs storage
+and embedding calls, less risks cutting a fact at the boundary.
 
-In **Late Chunking**:
-1. `Document ➔ Full Document Passed Through Transformer Model ➔ Token Hidden States`
-2. `LateChunker snaps exact token spans ➔ Mean-pools chunk vectors directly from full-context states`
+### How does Late Chunking differ from standard chunking?
+Standard chunking splits before embedding:
 
-Because the full text was attended to by the transformer's self-attention layers, every chunk's embedding contains rich bidirectional awareness of the entire document, eliminating context loss.
+```
+Document -> split into chunks -> embed each chunk separately
+```
 
-### What is Small-to-Big (Hierarchical) chunking?
-Small-to-Big retrieval solves the retriever-generator dilemma:
-- **Small chunks** (e.g., 200 characters) have high semantic density and match user search queries with exceptional precision (high Cosine similarity / MRR).
-- **Large chunks** (e.g., 1,500 characters) provide complete surrounding narrative context to the LLM during generation, preventing hallucinations.
+Each chunk is encoded without its neighbours, so a chunk that says "it" or "the
+aforementioned agreement" has no access to the referent.
 
-With Chunkr's `HierarchicalChunker`, small child chunks are linked directly to large parent chunks. At search time, your vector DB queries match the child chunk, and your application sends the parent chunk to the LLM prompt.
+Late Chunking embeds the whole document first:
+
+```
+Document -> transformer over full document -> token hidden states
+LateChunker snaps token spans -> mean-pools chunk vectors from full-context states
+```
+
+Because self-attention ran over the entire document, each chunk vector reflects tokens
+on both sides of its span.
+
+### What is Small-to-Big (hierarchical) chunking?
+It separates the retrieval unit from the generation unit:
+- **Small chunks** (200 to 300 characters, for example) match queries closely in vector
+  search.
+- **Large chunks** (1,000 to 1,500 characters, for example) carry enough surrounding
+  text for the LLM prompt.
+
+`HierarchicalChunker` links small child chunks to large parent chunks in one pass. At
+search time the vector store returns child matches and your application sends the parent
+chunk to the model.
 
 ---
 
-## ⚡ Performance & Concurrency
+## Performance and concurrency
 
-### Why is Chunkr faster than LangChain and LlamaIndex?
-1. **Zero-Copy Memory Architecture**: Chunkr processes text as zero-copy UTF-8 slices (`&str`) in Rust. It does not allocate intermediate Python string objects or duplicate buffers on the heap.
-2. **SIMD Separator Scanning**: Separator matching uses vectorized CPU instructions (via `memchr` and AVX2/AVX-512/NEON), searching for line breaks and whitespace at tens of gigabytes per second.
-3. **Rayon Multi-Core Parallelism**: When processing document batches (`par_chunk_documents`), Chunkr releases the Python Global Interpreter Lock (GIL) via `py.allow_threads` and schedules chunking across all available CPU hardware threads.
+### Why is Chunkr faster than LangChain and LlamaIndex on plain text?
+1. **Zero-copy slicing**: the Rust core splits text into `&str` slices and only builds
+   Python strings at the boundary. Pure-Python splitters allocate new strings for every
+   slice and intermediate list.
+2. **`memchr` separator scanning**: the recursive splitter uses `memchr::memmem` to find
+   separators instead of scanning character by character.
+3. **Rayon parallelism**: `par_chunk_documents` and `par_chunk_texts` release the GIL
+   with `py.allow_threads` and chunk documents across threads.
+
+The measured ratio on 1 MB of prose is 3.0x against LangChain's
+`RecursiveCharacterTextSplitter` (2,245 against 747 MB/s). Chunkr is slower than Chonkie
+and LangChain on token chunking; see [Benchmarks](benchmarks/performance.md).
 
 ### Is Chunkr thread-safe? Can I use it in FastAPI or Celery?
-**Yes, Chunkr is 100% thread-safe.**
-All chunker classes in Chunkr are immutable or employ thread-safe internal caching. You can safely instantiate a chunker as a global or singleton instance and share it across multiple worker threads, async tasks, or FastAPI request handlers without locks.
+Chunker instances hold their configuration and expect no mutable per-call state, so a
+chunker can be created once and called from several threads or request handlers. Batch
+methods (`par_chunk_documents`, `par_chunk_texts`) also release the GIL, which is what
+lets `asyncio.to_thread` worker threads run concurrently.
 
 ### Can I run Chunkr inside `asyncio` code?
-Yes! Because Chunkr's chunking functions release the GIL, running them inside `asyncio.to_thread` or an `asyncio` event loop executes on background worker threads without blocking async network requests:
+Yes. Call chunking through `asyncio.to_thread` so the event loop keeps serving requests
+while the native code runs:
+
 ```python
 import asyncio
 import chunkr
@@ -103,30 +144,39 @@ async def handle_request(text: str):
 
 ---
 
-## 📄 File Formats & Extractors
+## File formats and extractors
 
 ### Does `PDFLoader` require system dependencies like Poppler, Tesseract, or Ghostscript?
-**No.** Chunkr's `PDFLoader` is built on a pure Rust PDF parsing engine (`lopdf`). It contains zero C-library dependencies, requires no external binaries, and works out-of-the-box on Linux, Windows, macOS, and WebAssembly.
+No. `PDFLoader` uses the Rust `lopdf` crate and needs no external binaries. The default
+backend extracts digital text layers; the `chunkr-rs[pdf]` extension adds the liteparse
+backend, and `pdf-ocr*` cargo features add OCR engines. See
+[Parser & OCR Backends](backends.md).
 
 ### Does `PDFLoader` support OCR for scanned PDFs?
-`PDFLoader` extracts digital text streams directly from PDF files at over **~700 pages per second (measured)**. It does not perform optical character recognition (OCR) on scanned image-only PDFs. For scanned documents, run an OCR engine (such as Tesseract, Apple Vision, or an OCR cloud API) first, and pass the recognized text to Chunkr.
+Not by default. The built-in `lopdf` backend reads the text layer of a digital PDF. A
+scanned, image-only PDF needs an OCR engine: either the `chunkr-rs[pdf]` extension (which
+ships Tesseract and accepts Python OCR engines) or an external OCR step whose text you
+pass to a chunker. See [Parser & OCR Backends](backends.md) for the available engines.
 
 ### How does `TableChunker` handle large CSV, TSV, or Markdown tables?
-Arbitrarily splitting a large table cuts rows in half and separates data rows from column headers. `TableChunker`:
-1. Identifies header rows and structural dividers (`|---|---|`).
-2. Slices table data by row count.
-3. Automatically duplicates the header row and separator on every chunk.
-This ensures downstream LLMs know which column each numeric value corresponds to.
+Splitting a table by rows without repeating the header leaves later chunks with values
+and no column names. `TableChunker`:
+1. Finds the header row and the separator line (`|---|---|`).
+2. Splits the remaining rows into groups.
+3. Repeats the header and separator at the top of every chunk.
 
 ### How does `MarkdownChunker` handle nested headers?
-`MarkdownChunker` maintains an active header stack (`#` through `######`). When text under a subsection is chunked, the full breadcrumb path (e.g., `Overview > Installation > Prerequisites`) is automatically injected into `doc.metadata["header_path"]`.
+`MarkdownChunker` keeps a header stack (`#` through `######`). When text under a
+subsection is emitted, the breadcrumb path (for example
+`Overview > Installation > Prerequisites`) is written to `doc.metadata["header_path"]`.
 
 ---
 
-## 🌐 Ecosystem & Integrations
+## Ecosystem and integrations
 
-### How do I migrate from LangChain with zero changes to downstream code?
-Simply replace `RecursiveCharacterTextSplitter` with `RecursiveChunker` and convert to LangChain format:
+### How do I migrate from LangChain?
+Replace `RecursiveCharacterTextSplitter` with `RecursiveChunker` and convert the result:
+
 ```python
 # Before (LangChain)
 # from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -137,22 +187,29 @@ Simply replace `RecursiveCharacterTextSplitter` with `RecursiveChunker` and conv
 import chunkr
 chunker = chunkr.RecursiveChunker(chunk_size=500, overlap=50)
 docs = chunkr.to_langchain(chunker.chunk(text))
-# docs is a List[langchain_core.documents.Document] ready for your vectorstore
+# docs is a List[langchain_core.documents.Document] ready for your vector store
 ```
 
+See the [Migration Guide](guides/migration.md) for token splitters, Markdown splitters,
+LlamaIndex, and PDF loaders.
+
 ### Can I load private or custom models with `HFTokenChunker`?
-Yes! `HFTokenChunker` accepts:
-1. A local file path to any `tokenizer.json` file.
-2. A raw JSON string.
-3. Any Hugging Face `transformers.PreTrainedTokenizerFast` object via `chunkr.HFTokenChunker.from_tokenizer(tok, ...)`.
-This works with all open-source models, including Llama 3, Mistral, Qwen, DeepSeek, Gemma, and proprietary internal models.
+Yes. `HFTokenChunker` accepts:
+1. A path to a `tokenizer.json` file.
+2. A raw `tokenizer.json` string.
+3. A `transformers.PreTrainedTokenizerFast` object through
+   `chunkr.HFTokenChunker.from_tokenizer(tok, ...)`.
+
+This covers any model that ships a fast tokenizer file, including Llama, Mistral, Qwen,
+DeepSeek, and Gemma.
 
 ---
 
-## 🚀 Production & Deployment
+## Production and deployment
 
 ### Can I run Chunkr in AWS Lambda or Docker scratch containers?
-Yes. Because pre-built wheels include all native dependencies statically linked, Chunkr runs cleanly in AWS Lambda Python runtimes and Alpine / Debian / Ubuntu / Distroless Docker containers.
+The wheels link their native code statically, so they run in Lambda Python runtimes and
+in Alpine, Debian, Ubuntu, or distroless images:
 
 ```dockerfile
 FROM python:3.12-slim
@@ -162,12 +219,14 @@ CMD ["python", "app.py"]
 ```
 
 ### What if I have multi-gigabyte log files that exceed available RAM?
-Use `StreamChunker`! Instead of reading the entire file into a giant string, `StreamChunker` slides a fixed-size window over an I/O stream or file handle:
+Use `StreamChunker`. It keeps a fixed-size window instead of holding the whole input:
+
 ```python
 import chunkr
 
 streamer = chunkr.StreamChunker(chunk_size=1000, overlap=100)
-# Constant-memory execution: multi-gigabyte inputs consume only ~1 MB RAM
 for chunk in streamer.chunk_text(massive_text):
     index_chunk(chunk)
 ```
+
+Only the window buffer, the current chunk, and the emitted output are held in memory.

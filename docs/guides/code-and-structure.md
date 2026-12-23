@@ -1,12 +1,13 @@
 # Code & Structural Chunking
 
-When chunking source code, Markdown, tables, and structured data, arbitrary character splitting destroys structural syntax and degrades downstream LLM reasoning. Chunkr includes specialized structure-aware chunkers.
+Fixed-width splitting cuts through functions, headings, and table rows. These chunkers
+split at the structure of the format instead.
 
 ---
 
 ## AstCodeChunker (Tree-sitter Syntax)
 
-The `AstCodeChunker` utilizes native [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) AST grammars (compiled in Rust) to cleanly segment source code along syntactic boundaries:
+`AstCodeChunker` parses source code with [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammars compiled into the binary and splits at syntactic boundaries:
 - Functions and methods
 - Class definitions and structs
 - Top-level modules and blocks
@@ -50,7 +51,7 @@ for c in chunks:
 
 ## CodeChunker (Multi-Language)
 
-For codebases spanning multiple programming languages, `CodeChunker` uses regex-based semantic boundary patterns:
+For codebases in several languages, `CodeChunker` splits on per-language regex boundary patterns:
 - Python (`def`, `class`, decorators)
 - Rust (`fn`, `struct`, `enum`, `impl`)
 - JavaScript & TypeScript (`function`, `class`, arrow functions, `export`)
@@ -74,7 +75,8 @@ docs = chunker.chunk(typescript_source_code)
 
 ## MarkdownChunker (with Header Breadcrumbs)
 
-The `MarkdownChunker` parses Markdown heading levels (`#` through `######`) and assigns a hierarchical `header_path` metadata breadcrumb to each chunk:
+The `MarkdownChunker` splits on Markdown headings (`#` through `######`) and writes a
+hierarchical `header_path` breadcrumb to each chunk's metadata:
 
 ```python
 import chunkr
@@ -110,9 +112,9 @@ Output:
 
 ## TableChunker (Table Header Preservation)
 
-When tabular data (Markdown tables, CSV, TSV) is split arbitrarily, subsequent chunks lose their column headers, making them indecipherable to an LLM.
-
-`TableChunker` splits tables by rows and **automatically repeats header rows** on every chunk:
+A table split by rows loses its column headers after the first chunk, leaving values
+with no column names. `TableChunker` splits rows and **repeats the header rows** on every
+chunk:
 
 ```python
 import chunkr
@@ -142,7 +144,7 @@ Both chunks retain the table header (`| Timestamp | User | Action | Status |`) a
 
 ## JsonChunker
 
-The `JsonChunker` parses JSON payloads and produces chunks that remain valid, parseable JSON fragments:
+`JsonChunker` splits JSON payloads into fragments that still parse:
 
 ```python
 import chunkr
@@ -156,7 +158,8 @@ json_chunks = chunker.chunk(json_str)
 
 ## HtmlChunker
 
-The `HtmlChunker` walks HTML DOM hierarchies and splits content cleanly at block-level tag boundaries (`<article>`, `<section>`, `<div>`, `<p>`, `<table>`) without leaving unclosed tags:
+`HtmlChunker` splits HTML at block-level tags (`<article>`, `<section>`, `<div>`, `<p>`,
+`<table>`):
 
 ```python
 import chunkr

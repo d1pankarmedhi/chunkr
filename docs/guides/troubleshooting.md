@@ -1,6 +1,6 @@
 # Troubleshooting & Common Pitfalls
 
-Quick solutions for common errors and edge cases encountered when deploying Chunkr.
+Common errors and edge cases when running Chunkr in production.
 
 ---
 
@@ -18,10 +18,10 @@ pip uninstall chunkr
 pip install chunkr-rs
 ```
 
-Then verify in Python:
+Then check that the module imports:
 ```python
 import chunkr
-print(chunkr.__doc__)
+print(chunkr.__version__)
 ```
 
 ---
@@ -32,7 +32,9 @@ print(chunkr.__doc__)
 When calling `par_chunk_documents()` inside a multi-tenant microservice (e.g. FastAPI with multiple Gunicorn/Uvicorn workers), CPU usage spikes to 100% across all cores.
 
 ### Cause
-By default, Chunkr's underlying Rust multi-threading engine ([Rayon](https://github.com/rayon-rs/rayon)) utilizes all available physical and logical CPU cores for parallel batch processing. If you have 8 web worker processes each spawning 16 threads, CPU contention will occur.
+By default the Rust multi-threading engine ([Rayon](https://github.com/rayon-rs/rayon))
+uses all available logical cores for parallel batch processing. With 8 web worker
+processes each spawning 16 threads, CPU contention follows.
 
 ### Solution
 Limit the number of Rayon worker threads per process using the `RAYON_NUM_THREADS` environment variable:
@@ -60,14 +62,14 @@ Python crashes with `MemoryError` or process is killed by OS `OOMKilled` when pr
 Reading a 5 GB file entirely into a Python `str` object allocates 5–10 GB of RAM in memory before chunking even begins.
 
 ### Solution
-Use `StreamChunker`, which streams data through a constant-memory sliding window:
+Streaming through a constant-memory sliding window instead of reading the whole file:
 
 ```python
 import chunkr
 
 streamer = chunkr.StreamChunker(chunk_size=1000, overlap=100)
 
-# Memory footprint remains under ~10 MB regardless of file size
+# Only the window buffer, the current chunk, and the output are held in memory
 with open("massive_file.log", "r", encoding="utf-8") as f:
     for chunk in streamer.chunk_text(f.read(1024 * 1024)):  # Stream in 1 MB blocks
         process(chunk)

@@ -1,25 +1,26 @@
 # Rust API Reference
 
-Complete reference for the `chunkr` Rust crate and its prelude exports.
+The `chunkr` crate and its prelude exports.
 
 ---
 
 ## Crate Prelude
 
-The most ergonomic way to use Chunkr in Rust is importing the prelude:
+Import the prelude to bring the traits, chunkers, loaders, pipeline types, and data
+structures into scope:
 
 ```rust
 use chunkr::prelude::*;
 ```
 
-This brings all core traits, chunkers, loaders, pipeline stages, and data structures into scope.
+This brings the core traits, chunkers, loaders, pipeline stages, and data structures into scope.
 
 ---
 
 ## Core Traits & Structures
 
 ### `Document`
-The fundamental document struct containing text content and metadata:
+A chunk: text and metadata.
 
 ```rust
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,7 +36,7 @@ impl Document {
 ```
 
 ### `Chunker` Trait
-The common trait implemented by all chunking algorithms:
+Implemented by every chunker:
 
 ```rust
 pub trait Chunker {

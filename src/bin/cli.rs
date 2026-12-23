@@ -31,7 +31,7 @@ enum OutputFormat {
 #[command(
     name = "chunkr",
     version,
-    about = "⚡ Blazingly fast document & text chunking for LLMs, Agents and RAG"
+    about = "Document and text chunking for LLMs, agents, and RAG"
 )]
 struct Cli {
     /// Input file or directory path (if omitted or '-', reads from STDIN)

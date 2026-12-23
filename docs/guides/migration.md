@@ -1,14 +1,25 @@
 # Migration Guide
 
-Migrate from LangChain, LlamaIndex, Chonkie, or Semchunk to Chunkr with minimal code changes and immediate 2x–20x throughput gains.
+How to swap LangChain, LlamaIndex, or pypdf splitters for Chunkr while keeping the
+downstream code that consumes the chunks.
+
+Throughput changes depend on the workload and the machine. On the committed benchmark
+(Apple M4, 1 MB prose) Chunkr's `RecursiveChunker` runs at 2,245 MB/s against 747 MB/s
+for LangChain, and `TokenChunker` is slower than LangChain's `TokenTextSplitter`
+(37 against 43 MB/s). Run `benchmarks/bench_chunking.py` on your own hardware before
+quoting a number; see [Benchmarks](../benchmarks/performance.md).
 
 ---
 
-## 🦜 Migrating from LangChain
+## Migrating from LangChain
 
-### 1. `RecursiveCharacterTextSplitter` ➔ `chunkr.RecursiveChunker`
+### `RecursiveCharacterTextSplitter` -> `chunkr.RecursiveChunker`
 
-Chunkr was specifically engineered with **boundary parity** against LangChain's recursive splitting logic (verified on par; corpus-dependent — see `eval/ACCURACY_PARITY.md`), making it a drop-in replacement.
+Boundary agreement with LangChain is corpus-dependent: close on structured Markdown,
+code, and repeated text, farther apart on varied prose where the two implementations
+choose different separators and overlap. The Chroma token-level benchmark puts recall@5
+at 0.800 for Chunkr and 0.770 for LangChain's splitter; see
+`benchmarks/results/accuracy-20261015-184412.md`.
 
 === "Before (LangChain)"
 
@@ -39,25 +50,25 @@ Chunkr was specifically engineered with **boundary parity** against LangChain's 
         separators=["\n\n", "\n", " ", ""]
     )
 
-    # 3x faster text splitting; zero-copy export to LangChain Document format
+    # Chunk raw text and convert to LangChain Document objects
     docs = chunkr.to_langchain(chunker.chunk(raw_text))
 
-    # Multi-threaded batch splitting across all CPU cores
+    # Batch splitting; par_chunk_documents releases the GIL
     batch_docs = chunkr.to_langchain(chunker.par_chunk_documents(documents))
     ```
 
-#### Parameter Equivalents
+#### Parameter equivalents
 
-| LangChain Parameter | Chunkr Parameter | Notes |
+| LangChain parameter | Chunkr parameter | Notes |
 | :--- | :--- | :--- |
 | `chunk_size` | `chunk_size` | Target character length. |
 | `chunk_overlap` | `overlap` | Trailing character overlap. |
 | `separators` | `separators` | Ordered list of separator patterns. |
-| `keep_separator` | `keep_separator` | Default is to preserve separator on chunk. |
+| `keep_separator` | `keep_separator` | Default keeps the separator on the chunk. |
 
 ---
 
-### 2. `TokenTextSplitter` ➔ `chunkr.TokenChunker`
+### `TokenTextSplitter` -> `chunkr.TokenChunker`
 
 === "Before (LangChain)"
 
@@ -87,7 +98,7 @@ Chunkr was specifically engineered with **boundary parity** against LangChain's 
 
 ---
 
-### 3. `MarkdownHeaderTextSplitter` ➔ `chunkr.MarkdownChunker`
+### `MarkdownHeaderTextSplitter` -> `chunkr.MarkdownChunker`
 
 === "Before (LangChain)"
 
@@ -108,17 +119,17 @@ Chunkr was specifically engineered with **boundary parity** against LangChain's 
     ```python
     import chunkr
 
-    # Automatically discovers all header levels (# through ######)
-    # Automatically injects 'header_path' breadcrumb hierarchy into metadata
+    # Handles all header levels (# through ######) and writes
+    # the breadcrumb hierarchy to metadata["header_path"]
     chunker = chunkr.MarkdownChunker(chunk_size=1000, overlap=100)
     docs = chunkr.to_langchain(chunker.chunk(markdown_text))
     ```
 
 ---
 
-## 🦙 Migrating from LlamaIndex
+## Migrating from LlamaIndex
 
-### 1. `SentenceSplitter` ➔ `chunkr.SentenceChunker` / `chunkr.RecursiveChunker`
+### `SentenceSplitter` -> `chunkr.SentenceChunker` / `chunkr.RecursiveChunker`
 
 === "Before (LlamaIndex)"
 
@@ -138,15 +149,16 @@ Chunkr was specifically engineered with **boundary parity** against LangChain's 
     import chunkr
 
     chunker = chunkr.RecursiveChunker(chunk_size=512, overlap=50)
-    # Exports directly into List[llama_index.core.schema.TextNode]
+    # Returns List[llama_index.core.schema.TextNode]
     nodes = chunkr.to_llamaindex(chunker.chunk_documents(documents))
     ```
 
 ---
 
-### 2. `HierarchicalNodeParser` ➔ `chunkr.HierarchicalChunker`
+### `HierarchicalNodeParser` -> `chunkr.HierarchicalChunker`
 
-In LlamaIndex, small-to-big retrieval requires configuring multi-class pipelines with separate `AutoMergingRetriever` structures. Chunkr simplifies this into a single native call:
+LlamaIndex builds small-to-big retrieval from a hierarchical node parser plus an
+`AutoMergingRetriever`. `HierarchicalChunker` returns the parent-child pairs directly:
 
 === "Before (LlamaIndex)"
 
@@ -170,10 +182,10 @@ In LlamaIndex, small-to-big retrieval requires configuring multi-class pipelines
         child_overlap=30
     )
 
-    # Produces linked parent-child pairs in a single native pass
+    # Returns parent-child pairs in one pass
     pairs = hier.chunk_hierarchical(document_text)
 
-    # Flatten child chunks with parent content metadata for LlamaIndex
+    # Attach parent text to each child, then export to LlamaIndex
     child_docs = []
     for pair in pairs:
         for child in pair["children"]:
@@ -185,9 +197,7 @@ In LlamaIndex, small-to-big retrieval requires configuring multi-class pipelines
 
 ---
 
-## 📄 Migrating PDF Ingestion (`pypdf` ➔ `chunkr.PDFLoader`)
-
-If your pipeline uses `pypdf` or `langchain_community.document_loaders.PyPDFLoader`:
+## Migrating PDF ingestion (`pypdf` -> `chunkr.PDFLoader`)
 
 === "Before (PyPDFLoader)"
 
@@ -195,7 +205,6 @@ If your pipeline uses `pypdf` or `langchain_community.document_loaders.PyPDFLoad
     from langchain_community.document_loaders import PyPDFLoader
 
     loader = PyPDFLoader("annual_report.pdf")
-    # Slow: pure Python parser, 10–30 pages/sec
     pages = loader.load_and_split()
     ```
 
@@ -205,7 +214,7 @@ If your pipeline uses `pypdf` or `langchain_community.document_loaders.PyPDFLoad
     import chunkr
 
     loader = chunkr.PDFLoader()
-    # Blazing: native Rust lopdf parser, ~700 pages/sec (13.2x faster than pypdf, measured)
+    # Built-in Rust lopdf parser: 2,940 pages/s on the 2,066-page benchmark
     pages = loader.load_pages("annual_report.pdf")
 
     chunker = chunkr.RecursiveChunker(chunk_size=800, overlap=100)
@@ -214,10 +223,9 @@ If your pipeline uses `pypdf` or `langchain_community.document_loaders.PyPDFLoad
 
 ---
 
-## 📊 Expected Migration Outcomes
+## What changes after the switch
 
-1. **3.3–8.6x faster recursive/character chunking** (measured) across CPU cores.
-2. **Up to 37x faster fixed character slicing**.
-3. **13.2x faster PDF parsing** without Poppler or external dependencies.
-4. **Zero memory duplication** during chunking.
-5. **Identical or higher downstream RAG accuracy** (verified MRR 0.667 on standard benchmarks).
+- Recursive prose throughput: 2,245 MB/s against 747 MB/s for LangChain (1 MB prose, Apple M4). Per-case numbers, including cases where Chunkr is slower, are in [Benchmarks](../benchmarks/performance.md).
+- PDF extraction: 2,940 pages/s on the fast backend (703 ms on the 2,066-page book), against 830 pages/s for PyMuPDF and 175 pages/s for pypdf.
+- Retrieval: recall@5 of 0.800 against 0.770 for LangChain on the Chroma benchmark. On the four Hugging Face datasets chunkr MRR is equal on squad (0.736), 0.022 lower on scifact, 0.002 lower on nfcorpus, and 0.047 higher on wtq. See the results files under `benchmarks/results/`.
+- Output: `chunker.chunk()` returns Chunkr `Document` objects; convert with `to_langchain`, `to_llamaindex`, or `to_dict_list` at the boundary, or keep them and store `doc.content` and `doc.metadata` directly.

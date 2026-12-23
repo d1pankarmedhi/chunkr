@@ -1,14 +1,18 @@
 # Pipelines & Packing
 
-Raw text chunking often creates noise: ultra-short residual chunks, duplicate headers, or boilerplate. Chunkr provides composable post-processing optimizers to clean, deduplicate, and bin-pack chunks before embedding.
+Chunking leaves short fragments, duplicate headers, and boilerplate behind. `ChunkPacker`
+and `ChunkPipeline` clean, deduplicate, and merge chunks before embedding.
 
 ---
 
 ## ChunkPacker (Greedy Bin-Packing)
 
-When documents are split along semantic headers or paragraphs, many chunks end up tiny (e.g. single-line headers or brief notes). Embedding each small chunk individually wastes vector database storage and increases embedding model costs.
+When documents are split on headings or paragraphs, many chunks come out tiny (a
+one-line header, a brief note). Embedding each one separately spends vector store rows
+and embedding calls on fragments.
 
-`ChunkPacker` greedily merges small adjacent chunks together until a maximum budget threshold is reached:
+`ChunkPacker` merges adjacent small chunks until the next one would pass the character
+budget:
 
 ```python
 import chunkr
@@ -27,7 +31,7 @@ print(f"Packed chunks: {len(packed_chunks)}")
 
 ## ChunkPipeline (Composable Processing)
 
-The `ChunkPipeline` allows you to chain multiple post-processing steps into a single fluent pipeline:
+`ChunkPipeline` chains post-processing steps:
 
 1. **Length Filtering**: Discard fragments that are too short to hold meaningful semantic context.
 2. **Quality Filtering**: Remove chunks dominated by punctuation, numbers, or low alphabetic character density.
