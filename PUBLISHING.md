@@ -1,6 +1,6 @@
-# Publishing & Maintenance Guide — `chunkr` / `chunkr-rs` / `chunkr-wasm`
+# Publishing & Maintenance Guide: `chunkr`, `chunkr-rs`, `chunkr-wasm`, extensions, adapters, and MCP
 
-This repo ships **three artifacts from one codebase**:
+This repo ships these artifacts from one codebase:
 
 | Artifact | Registry | Install | Import |
 |---|---|---|---|
@@ -9,35 +9,43 @@ This repo ships **three artifacts from one codebase**:
 | Wasm package `chunkr-wasm` | [npm](https://www.npmjs.com/package/chunkr-wasm) | `npm install chunkr-wasm` | `import { RecursiveChunker } from "chunkr-wasm"` |
 | Python package `chunkr-pdf` (the `chunkr-rs[pdf]` extension) | [PyPI](https://pypi.org/project/chunkr-pdf/) | `pip install chunkr-pdf` | `import chunkr_pdf` |
 | Python package `chunkr-tabular` (Parquet/Arrow for the dispatcher) | [PyPI](https://pypi.org/project/chunkr-tabular/) | `pip install chunkr-tabular` | `import chunkr_tabular` |
+| Python package `chunkr-audio` (audio transcription for the dispatcher) | [PyPI](https://pypi.org/project/chunkr-audio/) | `pip install chunkr-audio` | `import chunkr_audio` |
 | Python package `langchain-chunkr-rs` (LangChain adapter) | [PyPI](https://pypi.org/project/langchain-chunkr-rs/) | `pip install langchain-chunkr-rs` | `from langchain_chunkr_rs import ChunkrTextSplitter` |
 | Python package `llama-index-node-parser-chunkr-rs` (LlamaIndex adapter) | [PyPI](https://pypi.org/project/llama-index-node-parser-chunkr-rs/) | `pip install llama-index-node-parser-chunkr-rs` | `from llama_index.node_parser.chunkr_rs import ChunkrNodeParser` |
 | npm package `chunkr-mcp` (local stdio MCP server) | [npm](https://www.npmjs.com/package/chunkr-mcp) | `npx -y chunkr-mcp` | MCP client config |
 
-Two workflows automate everything (see [.github/workflows/](.github/workflows/)):
+Three workflows automate everything (see [.github/workflows/](.github/workflows/)):
 
 | Workflow | Trigger | Job |
 |---|---|---|
-| `ci.yml` | every PR + push to `main`/`develop` | fmt, clippy, rustdoc, Rust tests (linux/win/mac), Python binding tests (3.9–3.13), Wasm build + smoke test, version-sync check |
-| `release.yml` | **tag `vX.Y.Z` only** (or manual dispatch) | version gate → build wheels/sdist/wasm → wheel smoke test → GitHub Release → PyPI → crates.io → npm |
+| `ci.yml` | every PR + push to `main`/`develop` (or manual dispatch) | fmt, clippy, rustdoc, Rust tests (linux/win/mac), abi3 Python binding tests (3.10-3.13), Wasm build + smoke test, PDF/tabular/audio extension tests, LangChain/LlamaIndex adapter tests, MCP server tests, version-sync check |
+| `release.yml` | **tag `vX.Y.Z` only** (or manual dispatch) | version gate → build wheels/sdist/wasm → wheel smoke test → GitHub Release → PyPI (base, `chunkr-pdf`, `pypi-extras`: tabular/audio + LangChain/LlamaIndex adapters via OIDC) → crates.io → npm (`chunkr-wasm` via OIDC) → npm-mcp (manual dispatch only) |
+| `docs.yml` | push to `main` touching `docs/**`/`mkdocs.yml` (or manual dispatch) | build the MkDocs site and deploy it to GitHub Pages |
 
 > **Golden rule: tags are the release, and tags are cut from `main` only.**
 > Never tag or release from `develop` or a feature/release branch, and never
 > publish to a registry by hand except to recover from an incident (and then say
-> so in the release notes). Everything that reaches PyPI / crates.io / npm must
-> first exist as a git tag on `main` with a green `release.yml` run attached.
+> so in the release notes). The one planned exception is the first manual
+> `chunkr-mcp` npm bootstrap (§1c-bis). Everything that reaches PyPI / crates.io
+> / npm must first exist as a git tag on `main` with a green `release.yml` run
+> attached.
 
 ---
 
 ## 1. One-time setup (maintainers only)
 
-Publishing uses long-lived tokens stored as GitHub secrets. (Upgrade path:
-[Trusted Publishing / OIDC](https://docs.pypi.org/trusted-publishers/) for
-PyPI/crates.io and npm provenance — no rotatable secrets. Tracked as a TODO
-in `release.yml`; migrate when convenient.)
+Publishing is mixed: npm (`chunkr-wasm`, and `chunkr-mcp` once bootstrapped)
+and the PyPI framework adapters (`langchain-chunkr-rs`,
+`llama-index-node-parser-chunkr-rs`) use
+[Trusted Publishing / OIDC](https://docs.pypi.org/trusted-publishers/) with no
+rotatable secret. The base PyPI package, the three PyPI extension packages and
+crates.io still use long-lived API tokens stored as GitHub environment secrets;
+migrating those to OIDC remains optional (see the end of §1c-bis).
 
-Token hygiene rules (all three): scope each token to the single package,
-store it as an **environment secret** (not repo-wide) so a leak elsewhere
-can't publish your packages, and rotate yearly or on any suspected exposure.
+Token hygiene rules (for the token-backed tracks): scope each token to the
+single package, store it as an **environment secret** (not repo-wide) so a leak
+elsewhere can't publish your packages, and rotate yearly or on any suspected
+exposure.
 
 ### 1a. PyPI — `PYPI_API_TOKEN`
 
@@ -87,115 +95,105 @@ Recovery for a failed npm publish is unchanged:
 
 ### 1c-bis. PyPI — `PYPI_API_TOKEN_PDF`, `PYPI_API_TOKEN_TABULAR`, `PYPI_API_TOKEN_AUDIO`
 
-The `chunkr-pdf` extension is published by the same workflow but with its own
-token, because PyPI tokens only publish the project(s) they are scoped to.
+The `chunkr-pdf`, `chunkr-tabular` and `chunkr-audio` extensions are published
+by the same workflow as the base package, each with its own PyPI API token
+because PyPI tokens only publish the project(s) they are scoped to. All three
+are already on PyPI, so every token can be scoped to its project.
 
-**First release — the scope cannot be `chunkr-pdf` yet.** PyPI only lets you
-scope a token to a project that already exists, and `chunkr-pdf` is unpublished,
-so the first upload needs a token scoped to **Entire account**. Steps:
-
-1. PyPI → **Account settings → API tokens → Add API token**. Name it
-   `chunkr-pdf release (GitHub Actions)`, scope **Entire account**, create, copy
-   the `pypi-…` value (shown once). Requires 2FA on the account.
-2. Store it as a secret named `PYPI_API_TOKEN_PDF` — repo level, next to the
-   existing `PYPI_API_TOKEN`:
+1. PyPI → the project (`chunkr-pdf` / `chunkr-tabular` / `chunkr-audio`) →
+   **Manage → API tokens → Add API token**, scope **Project** to that package
+   (not the whole account). Requires 2FA on the account.
+2. Store each as an environment secret in the GitHub `pypi` environment (shared
+   with base `PYPI_API_TOKEN`):
 
    ```bash
-   gh secret set PYPI_API_TOKEN_PDF     # paste when prompted, no trailing newline
-   gh secret list | grep PDF            # verify
+   gh secret set PYPI_API_TOKEN_PDF --env pypi
+   gh secret set PYPI_API_TOKEN_TABULAR --env pypi
+   gh secret set PYPI_API_TOKEN_AUDIO --env pypi
+   gh secret list --env pypi | grep PYPI   # verify
    ```
 
-3. **Immediately after the first successful publish:** create a second token
-   scoped to the `chunkr-pdf` project, overwrite the secret with it, and delete
-   the account-wide token. Rotating is a 2-minute job and shrinks the blast
-   radius from "your whole account" to "this one project".
+   Paste the `pypi-…` value (shown once) with no trailing newline.
+3. Rotate yearly or on any suspected exposure: mint a new project-scoped token,
+   overwrite the environment secret, and delete the old token.
 
-The same holds for the other two extensions, which the base extras point at
-(`chunkr-rs[tabular]`, `chunkr-rs[audio]`):
+Each extension maps to a base extra / floor in root `pyproject.toml`:
 
-| package | secret | extra it backs | first-release scope |
+| package | secret | extra(s) it backs | floor |
 | :--- | :--- | :--- | :--- |
-| `chunkr-pdf` | `PYPI_API_TOKEN_PDF` | `chunkr-rs[pdf]` | Entire account, then project |
-| `chunkr-tabular` | `PYPI_API_TOKEN_TABULAR` | `chunkr-rs[tabular]`, `chunkr-tabular` | Entire account, then project |
-| `chunkr-audio` | `PYPI_API_TOKEN_AUDIO` | `chunkr-rs[audio]` | Entire account, then project |
+| `chunkr-pdf` | `PYPI_API_TOKEN_PDF` | `chunkr-rs[pdf]` | `chunkr-pdf>=0.1` |
+| `chunkr-tabular` | `PYPI_API_TOKEN_TABULAR` | `chunkr-rs[tabular]`, `chunkr-tabular` | `chunkr-tabular>=0.1` |
+| `chunkr-audio` | `PYPI_API_TOKEN_AUDIO` | `chunkr-rs[audio]` | `chunkr-audio>=0.1.1` |
 
-```bash
-gh secret set PYPI_API_TOKEN_TABULAR
-gh secret set PYPI_API_TOKEN_AUDIO
-```
-
-Both publish after the base package (their `chunkr-rs>=` floor has to resolve),
-skip the upload with a warning when their secret is unset, and use
+The extensions publish after the base package (their `chunkr-rs>=` floor has to
+resolve), skip the upload with a warning when their secret is unset, and use
 `skip-existing` so a base release whose extension did not change keeps the
 version already on PyPI instead of failing. An extension publishes on its own
-with a manual dispatch: `target=tabular`, `target=audio`, `target=langchain` or
-`target=llamaindex`.
+with a manual dispatch: `target=pdf`, `target=tabular` or `target=audio`.
 
-The two framework adapters (`langchain-chunkr-rs` and
+The framework adapters (`langchain-chunkr-rs` and
 `llama-index-node-parser-chunkr-rs`) publish from the same `pypi-extras` matrix
-but use PyPI Trusted Publishing (OIDC) instead of API tokens: their wheels are
+with PyPI Trusted Publishing (OIDC) instead of API tokens. Their wheels are
 smoke-tested against the released base package, then uploaded by
 `pypa/gh-action-pypi-publish` with `permissions: id-token: write` and no
-`password:`. Register a **pending trusted publisher** for each before the first
-release: PyPI → Account settings → Publishing → Add pending publisher → GitHub,
-with owner `d1pankarmedhi`, repository `chunkr`, workflow `release.yml`, and a
-**unique environment per project**:
+`password:`. Both adapters are live on PyPI at 0.1.0, and their Trusted
+Publishers are configured and validated:
 
 | PyPI project | GitHub Actions environment |
 | :--- | :--- |
 | `langchain-chunkr-rs` | `pypi-langchain` |
 | `llama-index-node-parser-chunkr-rs` | `pypi-llamaindex` |
 
-PyPI identifies a pending publisher by `(repository_owner, repository,
-workflow_filename, environment)` — **not** by project name. Two pending
-publishers for different projects cannot share the same environment name;
-PyPI rejects the second one with *“A pending trusted publisher matching this
-configuration has already been registered for a different project name.”*
-Use the distinct environment names above and create matching GitHub
-environments (Settings → Environments) if you want protection rules or
-environment-scoped variables. Accounts can hold at most 3 pending publishers
-at a time.
+PyPI identifies a trusted publisher by `(repository_owner, repository,
+workflow_filename, environment)`, not by project name. Two projects cannot share
+the same environment name; PyPI rejects the second one with *“A pending trusted
+publisher matching this configuration has already been registered for a
+different project name.”* Keep the distinct environment names above if
+recreating or adding a publisher (owner `d1pankarmedhi`, repository `chunkr`,
+workflow `release.yml`). Accounts can hold at most 3 pending publishers at a
+time.
 
 `chunkr-mcp` is an npm package versioned independently under
-`packages/chunkr-mcp` and published with a manual dispatch
-(`gh workflow run release.yml -f dry_run=false -f target=mcp`, which runs
-`npm ci` + tests and skips when that version already exists on npm). The first
-publish needs a granular npm token because trusted publishing can only be
-configured after the package exists; after that, configure the npm trusted
-publisher for `chunkr-mcp` (repo `d1pankarmedhi/chunkr`, workflow `release.yml`,
-environment `npm`).
+`packages/chunkr-mcp`. Version 0.1.0 is not yet on npm, so the first publish is
+manual:
 
-**Better long-term: no token at all.** PyPI supports Trusted Publishing (OIDC),
-including a *pending publisher* that can be registered before the project
-exists. The framework adapters above already use this path. The older
-`chunkr-pdf`, `chunkr-tabular`, and `chunkr-audio` extensions still use tokens;
-moving them to OIDC means giving each its own environment (`pypi-pdf`,
-`pypi-tabular`, `pypi-audio`), dropping `password:` from the publish step, and
-adding `id-token: write` — do not reuse `pypi`, which is the base package's
-environment. The base package and crates.io still use tokens today.
-3. Release order inside the pipeline is fixed: `pypi` (base) → `pypi-pdf` and
-   `pypi-extras` (extensions), because each extension pins `chunkr-rs>=<version>`.
-4. Until the secret exists, the `pypi-pdf` job still builds and smoke-tests the
-   extension, then skips the upload with a warning — a base release is never
-   blocked or half-failed by the extension's token.
-   **Recovering from a skipped or failed extension upload:** re-dispatch this
-   job on its own. Do *not* re-run the whole workflow — it would re-upload the
-   already-published base version, which PyPI rejects as a duplicate.
+```bash
+npm login
+cd packages/chunkr-mcp && npm publish --access public
+```
 
-   ```bash
-   gh workflow run release.yml -f dry_run=false -f target=pdf   # default branch
-   ```
+Then configure the npm Trusted Publisher for package `chunkr-mcp` (GitHub repo
+`d1pankarmedhi/chunkr`, workflow `release.yml`, environment `npm`, allow direct
+publish). Future versions publish via manual dispatch:
+`gh workflow run release.yml -f dry_run=false -f target=mcp`. That job uses OIDC
+only, runs `npm ci` + tests, and skips when the version already exists on npm.
+Package metadata includes repository/homepage/bugs and `engines.node >= 20`; the
+release job pins Node 24 (npm ≥ 11.5.1).
 
-   `target=pdf` runs only `validate` + the extension job (base install taken from
-   PyPI), so recovery needs no local PyPI token. `twine upload dist-pdf/*` after
-   `python -m build packages/chunkr-pdf` remains the offline fallback. A plain
-   dry run (`-f dry_run=true`) now builds and smoke-tests the extension and skips
-   only the upload.
-5. **After the first extension release only:** refresh the base lockfile
-   (`uv lock`, commit `uv.lock`). Until `chunkr-pdf` exists on PyPI, uv cannot
-   resolve the base `pdf` extra, so `uv lock` / `uv sync` fail in the base repo;
-   the CI jobs therefore run with `uv run --no-project` and never read the lock.
-   `uv.lock` has been stale since 1.2.0 — this is a good moment to catch it up.
+The pipeline order is fixed: `pypi` (base) → `pypi-pdf` and `pypi-extras`
+(extensions and adapters), because each extension pins
+`chunkr-rs>=<version>`. Until an extension secret exists, its job still builds
+and smoke-tests the extension, then skips the upload with a warning. A base
+release is never blocked or half-failed by a missing token. To recover a skipped
+or failed extension upload, re-dispatch only that target:
+`gh workflow run release.yml -f dry_run=false -f target=pdf` (or `tabular`,
+`audio`, `langchain`, `llamaindex`). Do not re-run the whole workflow, because
+the base version already on PyPI would be rejected as a duplicate. `target=pdf`
+etc. run only `validate` + the extension job (base install taken from PyPI), so
+recovery needs no local PyPI token; `twine upload dist-pdf/*` after
+`python -m build packages/chunkr-pdf` remains the offline fallback. A plain dry
+run (`-f dry_run=true`) builds and smoke-tests everything and skips only the
+uploads. `uv.lock` no longer blocks on unpublished extensions; all three are on
+PyPI now.
+
+Moving the remaining token-backed packages to OIDC is optional. The base
+package, the three extensions, and crates.io still use tokens today. Moving an
+extension to PyPI Trusted Publishing means giving each its own GitHub
+environment (`pypi-pdf`, `pypi-tabular`, `pypi-audio`, distinct from base
+`pypi`), dropping `password:` from the publish step, and adding
+`id-token: write`. A pending publisher is no longer needed because the projects
+already exist. The base package and crates.io tokens remain until a similar
+migration is done.
 
 ### 1d. Branch protection (do this today)
 
@@ -218,17 +216,15 @@ environment. The base package and crates.io still use tokens today.
 `chunkr-pdf`, `chunkr-tabular`, `chunkr-audio`, `langchain-chunkr-rs` and
 `llama-index-node-parser-chunkr-rs` version independently (all `0.x`) because
 they are thin extensions: each pins `chunkr-rs>=<base minor>` and the matching
-base extra pins the extension's floor (`chunkr-pdf>=0.1`, `chunkr-audio>=0.1.1`,
-`langchain-chunkr-rs>=0.1`, `llama-index-node-parser-chunkr-rs>=0.1`). Bump an
-extension only when its own code changes; bump its `chunkr-rs>=` floor when it
-starts using new core API. Uploads use `skip-existing`, so an unchanged
-extension keeps its published version. `chunkr-mcp` is also versioned
-independently (`0.x`).
-The two release together anyway — the workflow publishes whichever `chunkr-pdf`
-version is in `packages/chunkr-pdf/pyproject.toml`, and PyPI rejects a
-re-upload of an existing version, so bump it before every base release that
-changes the extension.
-
+base extra pins the extension's floor (`chunkr-pdf>=0.1`, `chunkr-tabular>=0.1`,
+`chunkr-audio>=0.1.1`, `langchain-chunkr-rs>=0.1`,
+`llama-index-node-parser-chunkr-rs>=0.1`). Bump an extension only when its own
+code changes; bump its `chunkr-rs>=` floor when it starts using new core API.
+Uploads use `skip-existing`, so an unchanged extension keeps its already
+published version and does not fail a base release. You do not need to bump an
+extension before every base release. `chunkr-mcp` is also versioned
+independently (`0.x`); its 0.1.0 release awaits the first manual npm publish
+(see §1c-bis).
 
 - **SemVer** (`MAJOR.MINOR.PATCH`), one version across all three manifests:
   `Cargo.toml` = `pyproject.toml` = `wasm/package.json`.
@@ -266,7 +262,9 @@ git push origin v1.4.0
 
 # 3. Watch Actions → release.yml:
 #    validate → wheels (linux/win/mac) + sdist + wasm →
-#    smoke test → GitHub Release → PyPI → crates.io → npm → PyPI (chunkr-pdf)
+#    smoke test → GitHub Release → PyPI (base, chunkr-pdf, pypi-extras:
+#    chunkr-tabular/audio + LangChain/LlamaIndex adapters) → crates.io →
+#    npm (chunkr-wasm) → npm-mcp (manual dispatch only, target=mcp)
 #
 # 4. Verify (links are in the workflow summary):
 #    - GitHub Release shows wheels + sdist + wasm tarball + SHA256SUMS.txt
@@ -274,6 +272,8 @@ git push origin v1.4.0
 #    - cargo add chunkr@1.4.0 builds
 #    - npm view chunkr-wasm version
 #    - pip install "chunkr-rs[pdf]"==1.4.0 && python -c "import chunkr_pdf"
+#    - pip install "chunkr-rs[tabular]"==1.4.0 && python -c "import chunkr_tabular"
+#    - pip install "chunkr-rs[audio]"==1.4.0 && python -c "import chunkr_audio"
 ```
 
 **Tag conventions:**
@@ -288,7 +288,10 @@ git push origin v1.4.0
 
 **Manual dispatch** (`Actions → Release → Run workflow`) is for dry-runs
 (`dry_run: true` builds everything, publishes nothing) and incident re-publishes
-(`dry_run: false`, `target: pypi|crates|npm|github`). It never replaces tagging.
+(`dry_run: false`, `target: all|pypi|pdf|tabular|audio|langchain|llamaindex|mcp|crates|npm|github`).
+`pypi` publishes only the base package; `pypi-extras` (the
+tabular/audio/langchain/llamaindex matrix) is reachable per package through its
+own target name. It never replaces tagging.
 
 ---
 
@@ -296,13 +299,13 @@ git push origin v1.4.0
 
 | Property | How |
 |---|---|
-| No partial releases | Publish jobs (`pypi`, `crates`, `npm`) all `need: [github]` — registries only get artifacts already attached to a GitHub Release |
+| No partial releases | Publish jobs (`pypi`, `crates`, `npm`) `need: [github]`; `pypi-pdf`/`pypi-extras` need base `pypi`, so registries only get artifacts already attached to a GitHub Release |
 | Reproducible-ish builds | `--locked` everywhere; `Cargo.lock` committed; `uv.lock` committed |
 | Supply-chain integrity | `SHA256SUMS.txt` on every GitHub Release + Sigstore build attestation (`attest-build-provenance`) + npm `--provenance` |
 | Broken wheels can't ship | `smoke-wheels` installs the real built wheel and runs the Python suite **before** any publish |
 | Loud failures | No `continue-on-error` on any publish step. A failed publish fails the workflow so the release is never "half-green" |
 | Concurrency safety | `concurrency: release-${{ ref }}` with `cancel-in-progress: false` — two pushes of the same tag queue instead of racing; a release is never cancelled mid-publish |
-| Credentials | Scoped API tokens as environment secrets; per-job `permissions: {}`-least-privilege; OIDC/provenance tracked as upgrade TODOs in `release.yml` |
+| Credentials | OIDC Trusted Publishing for npm and the PyPI adapters (per-project environments `npm`, `pypi-langchain`, `pypi-llamaindex`); project-scoped API tokens as environment secrets for base PyPI, the three extensions and crates.io; per-job least-privilege `permissions` |
 
 **Architecture matrix (deliberate, not maximal):** Linux `x86_64 + aarch64`,
 Windows `x64`, macOS `x86_64 + aarch64`, plus sdist. The old matrix also built
@@ -350,8 +353,8 @@ The release pipeline is ~20% of open-source maintenance. The rest:
    / `cargo deny` before each minor release to catch advisories + license drift
    (`copyleft` deps are incompatible with MIT consumers).
 3. **MSRV & Python floor** — declare and test them. `requires-python = ">=3.8"`
-   is only a claim until CI installs 3.8; the `test-python` matrix (3.9–3.13)
-   is the enforcement. Same for Rust: pick an MSRV (e.g. 1.75), pin it in
+   is only a claim until CI covers 3.8; the `test-python` matrix runs
+   3.10-3.13 today and is the enforcement. Same for Rust: pick an MSRV (e.g. 1.75), pin it in
    `rust-version` in `Cargo.toml`, and add one `*-msrv` job when the user base
    grows. Bumping either floor is a **minor** (or major) version decision —
    announce it in the changelog.
@@ -391,5 +394,5 @@ The release pipeline is ~20% of open-source maintenance. The rest:
 | Ship a release | bump 3 manifests + changelog → merge to `main` → `git tag -a vX.Y.Z … && git push origin vX.Y.Z` |
 | Recover PyPI/crates/npm incident | §5 above |
 
-*Last reviewed: 2026-09-05. If this doc and the workflows disagree, the
+*Last reviewed: 2026-12-23. If this doc and the workflows disagree, the
 workflows win — then open a PR fixing the doc.*

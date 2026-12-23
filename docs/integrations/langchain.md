@@ -7,13 +7,18 @@ Chunkr `Document`s into existing LangChain pipelines.
 
 ## Native adapter: `langchain-chunkr-rs`
 
-Install once — this pulls in `chunkr-rs`, `langchain-core`, and
-`langchain-text-splitters`:
+`langchain-chunkr-rs` is live at 0.1.0 on PyPI. It pulls in `chunkr-rs`,
+`langchain-core`, and `langchain-text-splitters`:
 
 ```bash
 pip install langchain-chunkr-rs
-# Once the next chunkr-rs release ships the extra, this resolves the adapter too:
-pip install "chunkr-rs[langchain]"
+```
+
+The `chunkr-rs[langchain]` extra is not in `chunkr-rs` 1.7.0 yet; it resolves the
+adapter from the next `chunkr-rs` release onward:
+
+```bash
+pip install "chunkr-rs[langchain]"  # available after the next chunkr-rs release
 ```
 
 `ChunkrTextSplitter` subclasses `langchain_text_splitters.TextSplitter`, so it

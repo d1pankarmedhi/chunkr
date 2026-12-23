@@ -2,11 +2,28 @@
 
 A local stdio [Model Context Protocol](https://modelcontextprotocol.io) server that exposes [chunkr](https://github.com/d1pankarmedhi/chunkr)'s WebAssembly chunkers and PDF loader to AI agents (Claude Desktop/Code, Cursor, VS Code, n8n MCP client, etc.).
 
+- Requires Node.js 20+.
 - Runs entirely on your machine: no API key, no network calls, no telemetry.
 - Uses the bundled `chunkr-wasm` binary, so there is nothing to install or compile beyond the npm package.
 - Reads PDFs with the WASM PDF loader and keeps `page_number` / `total_pages` in chunk metadata.
 
 ## Install and run
+
+`chunkr-mcp` 0.1.0 is not yet published to npm. Until it is, run it from a checkout of the repository:
+
+```bash
+cd packages/chunkr-mcp
+npm install
+node bin/chunkr-mcp.js
+```
+
+From the repository root:
+
+```bash
+node packages/chunkr-mcp/bin/chunkr-mcp.js
+```
+
+Once published to npm:
 
 ```bash
 npx -y chunkr-mcp
@@ -23,7 +40,9 @@ The server speaks JSON-RPC over stdin/stdout (logs go to stderr only). You norma
 
 ## Client configuration
 
-Use the stdio command `npx` with args `["-y", "chunkr-mcp"]` (or `chunkr-mcp` if installed globally).
+Once published, use the stdio command `npx` with args `["-y", "chunkr-mcp"]` (or `chunkr-mcp` if installed globally). Until then, point clients at the local checkout: use `node` as the command with the absolute path to `packages/chunkr-mcp/bin/chunkr-mcp.js` as its only argument.
+
+The snippets below show the published-package form. For local use before publication, replace `"command": "npx"` and `"args": ["-y", "chunkr-mcp"]` with `"command": "node"` and `"args": ["/path/to/chunkr/packages/chunkr-mcp/bin/chunkr-mcp.js"]`.
 
 **Claude Desktop** (`claude_desktop_config.json`):
 
@@ -42,6 +61,8 @@ Use the stdio command `npx` with args `["-y", "chunkr-mcp"]` (or `chunkr-mcp` if
 
 ```bash
 claude mcp add chunkr -- npx -y chunkr-mcp
+# before publication:
+claude mcp add chunkr -- node /path/to/chunkr/packages/chunkr-mcp/bin/chunkr-mcp.js
 ```
 
 **Cursor** (`.cursor/mcp.json`):
@@ -218,7 +239,6 @@ Call `list_strategies` for the authoritative machine-readable option list.
 - `semantic` uses chunkr's built-in lexical embedder (no model download), so quality is lexical rather than neural.
 - PDF support reads text from the file as-is; scanned/image-only PDFs with no text layer produce little or no content. Encrypted PDFs will fail with a tool error.
 - `chunk_text` accepts the strategies above; `proposition`, `hierarchical`, `query-aware`, and `stream` chunkers are not exposed.
-- Node.js 20 or newer is required.
 
 ## Development
 

@@ -8,6 +8,8 @@ Text, PDFs, tables, code, Markdown, audio, and archives. 20+ strategies, one eng
 
 [![CI](https://img.shields.io/github/actions/workflow/status/d1pankarmedhi/chunkr/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](https://github.com/d1pankarmedhi/chunkr/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/chunkr-rs?style=flat-square&logo=pypi&logoColor=white)](https://pypi.org/project/chunkr-rs/)
+[![langchain-chunkr-rs](https://img.shields.io/pypi/v/langchain-chunkr-rs?style=flat-square&logo=pypi&logoColor=white&label=langchain-chunkr-rs)](https://pypi.org/project/langchain-chunkr-rs/)
+[![llama-index-chunkr-rs](https://img.shields.io/pypi/v/llama-index-node-parser-chunkr-rs?style=flat-square&logo=pypi&logoColor=white&label=llama-index-chunkr-rs)](https://pypi.org/project/llama-index-node-parser-chunkr-rs/)
 [![Downloads](https://img.shields.io/pepy/dt/chunkr-rs?style=flat-square&logo=pypi&logoColor=white&label=downloads)](https://pypi.org/project/chunkr-rs/)
 [![Python versions](https://img.shields.io/pypi/pyversions/chunkr-rs?style=flat-square&logo=python&logoColor=white)](https://pypi.org/project/chunkr-rs/)
 [![crates.io](https://img.shields.io/crates/v/chunkr?style=flat-square&logo=rust&logoColor=white)](https://crates.io/crates/chunkr)
@@ -29,14 +31,20 @@ Text, PDFs, tables, code, Markdown, audio, and archives. 20+ strategies, one eng
 | **Rust** | `cargo add chunkr` |
 | **JavaScript / WASM** | `npm install chunkr-wasm` |
 
-Optional Python extras:
+Optional Python extras and integrations:
 
 ```bash
 pip install "chunkr-rs[pdf]"        # layout-aware PDF parsing + OCR backends
 pip install "chunkr-rs[tabular]"    # Parquet / Arrow / Feather
 pip install "chunkr-rs[audio]"      # Whisper transcripts (installs chunkr-audio)
-pip install "chunkr-rs[langchain]"  # LangChain TextSplitter adapter (next chunkr-rs release)
-pip install "chunkr-rs[llamaindex]" # LlamaIndex NodeParser adapter (next chunkr-rs release)
+
+# Framework adapters are live on PyPI today:
+pip install langchain-chunkr-rs                 # ChunkrTextSplitter (LangChain)
+pip install llama-index-node-parser-chunkr-rs   # ChunkrNodeParser (LlamaIndex)
+
+# These extras are not in chunkr-rs 1.7.0 yet; they activate with the next chunkr-rs release:
+pip install "chunkr-rs[langchain]"  # LangChain TextSplitter adapter
+pip install "chunkr-rs[llamaindex]" # LlamaIndex NodeParser adapter
 ```
 
 Python wheels cover Linux, macOS (Intel + Apple Silicon), and Windows · Python 3.8–3.13 · no Rust toolchain needed.
@@ -91,12 +99,12 @@ Every chunk is a `Document` with `.content` and `.metadata`.
 
 ## Framework integrations
 
-Use chunkr from your framework in one install:
+Use chunkr from your framework:
 
-- **LangChain** — `pip install langchain-chunkr-rs` gives a drop-in `ChunkrTextSplitter` that keeps source metadata and adds chunkr chunk metadata. (`pip install "chunkr-rs[langchain]"` resolves the adapter from the next `chunkr-rs` release onward.) [Guide](docs/integrations/langchain.md)
-- **LlamaIndex** — `pip install llama-index-node-parser-chunkr-rs` gives a `ChunkrNodeParser` for `IngestionPipeline` / `Settings.node_parser`. (`pip install "chunkr-rs[llamaindex]"` resolves the adapter from the next `chunkr-rs` release onward.) [Guide](docs/integrations/llamaindex.md)
-- **MCP / AI agents** — `npx -y chunkr-mcp` runs a local stdio MCP server exposing `chunk_text`, `chunk_file` (including PDFs) and `list_strategies` to Claude, Cursor, VS Code, n8n, and any MCP client. [Guide](docs/integrations/mcp.md)
-- **Direct converters** — `chunkr.to_langchain(docs)` / `chunkr.to_llamaindex(docs)` / `chunkr.to_dict_list(docs)` for zero-extra-dependency conversion from the core wheel.
+- LangChain: `pip install langchain-chunkr-rs` (0.1.0, live on PyPI) gives a drop-in `ChunkrTextSplitter` that keeps source metadata and adds chunkr chunk metadata. The `chunkr-rs[langchain]` extra is not in `chunkr-rs` 1.7.0 yet; it resolves this adapter starting with the next `chunkr-rs` release. [Guide](docs/integrations/langchain.md)
+- LlamaIndex: `pip install llama-index-node-parser-chunkr-rs` (0.1.0, live on PyPI) gives a `ChunkrNodeParser` for `IngestionPipeline` / `Settings.node_parser`. The `chunkr-rs[llamaindex]` extra is not in `chunkr-rs` 1.7.0 yet; it resolves this adapter starting with the next `chunkr-rs` release. [Guide](docs/integrations/llamaindex.md)
+- MCP / AI agents: `chunkr-mcp` 0.1.0 runs a local stdio MCP server exposing `chunk_text`, `chunk_file` (including PDFs) and `list_strategies` to Claude, Cursor, VS Code, n8n, and any MCP client. It requires Node.js 20+ and is not yet published to npm; run it from a checkout with `cd packages/chunkr-mcp && npm install`, then `node bin/chunkr-mcp.js`. Once published, use `npx -y chunkr-mcp`. [Guide](docs/integrations/mcp.md)
+- Direct converters: `chunkr.to_langchain(docs)` / `chunkr.to_llamaindex(docs)` / `chunkr.to_dict_list(docs)` for zero-extra-dependency conversion from the core wheel.
 
 ## Why chunkr?
 

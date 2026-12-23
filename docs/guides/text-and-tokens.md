@@ -161,8 +161,7 @@ import chunkr
 
 chunker = chunkr.ParagraphChunker(
     paragraphs_per_chunk=2,
-    overlap=1,
-    max_characters=2000
+    overlap=0
 )
 
 docs = chunker.chunk(text)
@@ -184,6 +183,6 @@ char_chunker = chunkr.CharacterChunker(chunk_size=1000, overlap=100)
 char_docs = char_chunker.chunk(text)
 
 # Word count slicing
-word_chunker = chunkr.WordChunker(words_per_chunk=200, overlap=20)
+word_chunker = chunkr.WordChunker(chunk_size=200, overlap=20)
 word_docs = word_chunker.chunk(text)
 ```

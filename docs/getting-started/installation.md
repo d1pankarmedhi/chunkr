@@ -37,17 +37,22 @@ Optional extras add PDF and OCR backends, for example `pip install "chunkr-rs[pd
 
 ### Framework adapters
 
-Install a drop-in adapter for your framework (each pulls in `chunkr-rs`):
+Install a drop-in adapter for your framework (each pulls in `chunkr-rs`). Both
+adapter packages are live at 0.1.0 on PyPI:
 
 ```bash
 pip install langchain-chunkr-rs                 # ChunkrTextSplitter (LangChain)
 pip install llama-index-node-parser-chunkr-rs   # ChunkrNodeParser (LlamaIndex)
-# Once the next chunkr-rs release is out, the base extras resolve them too:
-pip install "chunkr-rs[langchain]" "chunkr-rs[llamaindex]"
 ```
 
+The base extras `chunkr-rs[langchain]` and `chunkr-rs[llamaindex]` are not in
+`chunkr-rs` 1.7.0 yet; they resolve the adapters from the next `chunkr-rs`
+release onward.
+
 See [LangChain](../integrations/langchain.md), [LlamaIndex](../integrations/llamaindex.md),
-and [MCP Server](../integrations/mcp.md) (for `npx -y chunkr-mcp`) guides.
+and [MCP Server](../integrations/mcp.md) guides. The MCP server (`chunkr-mcp`) is
+not yet published to npm; until then run it from a checkout
+(`cd packages/chunkr-mcp && npm install`, then `node bin/chunkr-mcp.js`).
 
 ### Building from source (Python)
 For development or for a platform without a wheel:

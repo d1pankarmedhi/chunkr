@@ -91,9 +91,11 @@ is placed where the distance between adjacent sentences crosses a threshold perc
 ```python
 import chunkr
 
-# Threshold strategies: percentile, standard_deviation, interquartile
+# Place a boundary where cosine distance exceeds the 90th percentile
 semantic_chunker = chunkr.SemanticChunker(
-    threshold_percentile=90.0,
+    percentile=90.0,
+    min_size=100,
+    max_size=2000,
     buffer_size=1
 )
 
@@ -105,21 +107,21 @@ docs = semantic_chunker.chunk(text)
 ## ContextualChunker
 
 Following Anthropic's Contextual Retrieval technique, `ContextualChunker` prefixes each
-chunk with a supplied document title and context, so a chunk read on its own still says
-what document it came from:
+chunk with document-level context extracted from the source text itself (document title,
+section breadcrumb when present, and chunk position), capped at `max_context_chars`, so a
+chunk read on its own still says what document it came from:
 
 ```python
 import chunkr
 
 contextual_chunker = chunkr.ContextualChunker(
-    chunk_size=500,
-    overlap=50,
-    document_title="Q3 2026 Financial Highlights",
-    context_preface="This chunk is from the quarterly earnings report discussing European operating margins."
+    chunk_size=1000,
+    overlap=200,
+    max_context_chars=200
 )
 
 docs = contextual_chunker.chunk(text)
-print(docs[0].content)  # Prefaced with contextual summary
+print(docs[0].content)  # Prefaced with auto-extracted context
 ```
 
 ---
@@ -135,8 +137,8 @@ import chunkr
 
 query_chunker = chunkr.QueryAwareChunker(
     query="vector database performance",
-    hotspot_sentences=1,   # Fine-grained sizing around matches
-    context_sentences=3    # Coarser sizing for background context
+    hotspot_sentences=2,   # Fine-grained sizing around matches
+    context_sentences=5    # Coarser sizing for background context
 )
 
 docs = query_chunker.chunk(document_text)
