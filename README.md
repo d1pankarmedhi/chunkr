@@ -32,9 +32,11 @@ Text, PDFs, tables, code, Markdown, audio, and archives. 20+ strategies, one eng
 Optional Python extras:
 
 ```bash
-pip install "chunkr-rs[pdf]"      # layout-aware PDF parsing + OCR backends
-pip install "chunkr-rs[tabular]"  # Parquet / Arrow / Feather
-pip install "chunkr-rs[audio]"    # Whisper transcripts (installs chunkr-audio)
+pip install "chunkr-rs[pdf]"        # layout-aware PDF parsing + OCR backends
+pip install "chunkr-rs[tabular]"    # Parquet / Arrow / Feather
+pip install "chunkr-rs[audio]"      # Whisper transcripts (installs chunkr-audio)
+pip install "chunkr-rs[langchain]"  # LangChain TextSplitter adapter (next chunkr-rs release)
+pip install "chunkr-rs[llamaindex]" # LlamaIndex NodeParser adapter (next chunkr-rs release)
 ```
 
 Python wheels cover Linux, macOS (Intel + Apple Silicon), and Windows · Python 3.8–3.13 · no Rust toolchain needed.
@@ -76,6 +78,7 @@ many   = chunkr.RecursiveChunker(1000, 120).par_chunk_documents(docs)  # Rayon, 
 
 # Framework bridges
 chain = chunkr.to_langchain(docs)   # also to_llamaindex, to_dict_list
+# Drop-in adapters: langchain-chunkr-rs, llama-index-node-parser-chunkr-rs; MCP: chunkr-mcp
 
 # Cleanup and pack
 clean = (chunkr.ChunkPipeline()
@@ -85,6 +88,15 @@ clean = (chunkr.ChunkPipeline()
 ```
 
 Every chunk is a `Document` with `.content` and `.metadata`.
+
+## Framework integrations
+
+Use chunkr from your framework in one install:
+
+- **LangChain** — `pip install langchain-chunkr-rs` gives a drop-in `ChunkrTextSplitter` that keeps source metadata and adds chunkr chunk metadata. (`pip install "chunkr-rs[langchain]"` resolves the adapter from the next `chunkr-rs` release onward.) [Guide](docs/integrations/langchain.md)
+- **LlamaIndex** — `pip install llama-index-node-parser-chunkr-rs` gives a `ChunkrNodeParser` for `IngestionPipeline` / `Settings.node_parser`. (`pip install "chunkr-rs[llamaindex]"` resolves the adapter from the next `chunkr-rs` release onward.) [Guide](docs/integrations/llamaindex.md)
+- **MCP / AI agents** — `npx -y chunkr-mcp` runs a local stdio MCP server exposing `chunk_text`, `chunk_file` (including PDFs) and `list_strategies` to Claude, Cursor, VS Code, n8n, and any MCP client. [Guide](docs/integrations/mcp.md)
+- **Direct converters** — `chunkr.to_langchain(docs)` / `chunkr.to_llamaindex(docs)` / `chunkr.to_dict_list(docs)` for zero-extra-dependency conversion from the core wheel.
 
 ## Why chunkr?
 

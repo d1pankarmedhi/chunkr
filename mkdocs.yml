@@ -88,6 +88,7 @@ nav:
   - Integrations:
       - LangChain: integrations/langchain.md
       - LlamaIndex: integrations/llamaindex.md
+      - MCP Server: integrations/mcp.md
       - WebAssembly & Edge: integrations/wasm.md
   - Cookbook:
       - Production Recipes: cookbook/production-recipes.md

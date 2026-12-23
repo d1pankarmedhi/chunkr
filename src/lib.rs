@@ -14,7 +14,9 @@
 //!   AST code syntax, Markdown, Tables, JSON, HTML, Late Chunking, and more.
 //! - **Post-Processing Pipeline**: Composable filtering, deduplication, bin-packing, and SHA-256 metadata enrichment.
 //! - **Streaming Processing**: Constant-memory chunking for multi-gigabyte files, network streams, and STDIN.
-//! - **First-Class Ecosystem Bridges**: Seamless export to LangChain, LlamaIndex, Hugging Face, and Pandas.
+//! - **Ecosystem Bridges**: drop-in LangChain and LlamaIndex adapter packages,
+//!   direct conversion to LangChain Documents / LlamaIndex TextNodes / plain dicts,
+//!   and a local MCP server (`chunkr-mcp`) for AI agents.
 //!
 //! ## Quickstart
 //!

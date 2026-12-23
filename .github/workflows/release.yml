@@ -21,11 +21,11 @@ on:
         type: boolean
         default: true
       target:
-        description: "Publish target (all | pypi | pdf | tabular | audio | crates | npm | github)"
+        description: "Publish target (all | pypi | pdf | tabular | audio | langchain | llamaindex | mcp | crates | npm | github)"
         required: false
         type: choice
         default: all
-        options: [all, pypi, pdf, tabular, audio, crates, npm, github]
+        options: [all, pypi, pdf, tabular, audio, langchain, llamaindex, mcp, crates, npm, github]
 
 concurrency:
   group: release-${{ github.ref }}
@@ -521,7 +521,7 @@ jobs:
   # Their tokens are checked per package, so a release proceeds with whichever
   # extensions are configured and warns about the rest instead of failing.
   pypi-extras:
-    name: Publish chunkr-${{ matrix.package }} to PyPI
+    name: Publish ${{ matrix.distribution }} to PyPI
     needs: [validate, pypi]
     # Note: `matrix` is not available in job-level `if:` — per-package
     # filtering happens at the step level below.
@@ -531,18 +531,26 @@ jobs:
       (github.event_name == 'workflow_dispatch' || needs.pypi.result == 'success') &&
       (github.event_name != 'workflow_dispatch' ||
        inputs.target == 'all' || inputs.target == 'pypi' ||
-       inputs.target == 'tabular' || inputs.target == 'audio')
-    timeout-minutes: 10
+       inputs.target == 'tabular' || inputs.target == 'audio' ||
+       inputs.target == 'langchain' || inputs.target == 'llamaindex')
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    environment: pypi
+      id-token: write # framework adapters use PyPI Trusted Publishing (OIDC)
+    environment:
+      name: ${{ matrix.environment }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - package: tabular
+            distribution: chunkr-tabular
+            path: packages/chunkr-tabular
+            wheel_glob: "chunkr_tabular-*.whl"
             module: chunkr_tabular
+            auth: token
+            environment: pypi
             token: PYPI_API_TOKEN_TABULAR
             extra: pyarrow
             smoke: |
@@ -550,13 +558,54 @@ jobs:
               print('table loaders:', chunkr.table_loaders())
               assert 'pyarrow' in chunkr.table_loaders(), 'entry point not discovered'
           - package: audio
+            distribution: chunkr-audio
+            path: packages/chunkr-audio
+            wheel_glob: "chunkr_audio-*.whl"
             module: chunkr_audio
+            auth: token
+            environment: pypi
             token: PYPI_API_TOKEN_AUDIO
             extra: "faster-whisper av<14"
             smoke: |
               import chunkr, chunkr_audio
               print('transcribers:', chunkr.transcribers())
               assert 'whisper' in chunkr.transcribers(), 'entry point not discovered'
+          # PyPI pending publishers are unique per (repo, workflow, environment),
+          # so each OIDC project needs its own GitHub environment name.
+          - package: langchain
+            distribution: langchain-chunkr-rs
+            path: packages/langchain-chunkr-rs
+            wheel_glob: "langchain_chunkr_rs-*.whl"
+            module: langchain_chunkr_rs
+            auth: oidc
+            environment: pypi-langchain
+            extra: "langchain-core langchain-text-splitters"
+            smoke: |
+              import chunkr
+              from langchain_core.documents import Document
+              from langchain_chunkr_rs import ChunkrTextSplitter
+              chunks = ChunkrTextSplitter(chunk_size=120, chunk_overlap=20).split_documents(
+                  [Document(page_content='alpha beta gamma delta epsilon zeta eta theta iota kappa', metadata={'source': 'smoke'})]
+              )
+              assert chunks and chunks[0].metadata.get('source') == 'smoke', 'adapter returned no documents'
+              print('langchain-chunkr-rs OK:', len(chunks), 'chunks')
+          - package: llamaindex
+            distribution: llama-index-node-parser-chunkr-rs
+            path: packages/llama-index-node-parser-chunkr-rs
+            wheel_glob: "llama_index_node_parser_chunkr_rs-*.whl"
+            module: llama_index.node_parser.chunkr_rs
+            auth: oidc
+            environment: pypi-llamaindex
+            extra: "llama-index-core"
+            smoke: |
+              import chunkr
+              from llama_index.core import Document
+              from llama_index.node_parser.chunkr_rs import ChunkrNodeParser
+              nodes = ChunkrNodeParser(chunk_size=120, chunk_overlap=20).get_nodes_from_documents(
+                  [Document(text='alpha beta gamma delta epsilon zeta eta theta iota kappa', metadata={'source': 'smoke'})]
+              )
+              assert nodes and nodes[0].metadata.get('source') == 'smoke', 'adapter returned no nodes'
+              print('llama-index-node-parser-chunkr-rs OK:', len(nodes), 'nodes')
     steps:
       - uses: actions/checkout@v4
         if: >-
@@ -579,9 +628,10 @@ jobs:
           inputs.target == matrix.package
         env:
           PKG: ${{ matrix.package }}
+          PKG_PATH: ${{ matrix.path }}
         run: |
           python -m pip install --upgrade build
-          python -m build "packages/chunkr-$PKG" --outdir "dist-$PKG"
+          python -m build "$PKG_PATH" --outdir "dist-$PKG"
           ls -l "dist-$PKG"
       - name: Smoke-test the extension against the released base package
         if: >-
@@ -590,6 +640,7 @@ jobs:
           inputs.target == matrix.package
         env:
           PKG: ${{ matrix.package }}
+          WHEEL_GLOB: ${{ matrix.wheel_glob }}
           EXTRA_DEPS: ${{ matrix.extra }}
           BASE_VERSION: ${{ needs.validate.outputs.version }}
           SMOKE_CODE: ${{ matrix.smoke }}
@@ -607,27 +658,29 @@ jobs:
             fi
             sleep 10
           done
-          /tmp/smoke/bin/pip install --no-deps "dist-$PKG/chunkr_${PKG}-"*.whl
+          /tmp/smoke/bin/pip install --no-deps dist-$PKG/${WHEEL_GLOB}
           /tmp/smoke/bin/python -c "$SMOKE_CODE"
-      - name: Is a chunkr-${{ matrix.package }} PyPI token configured?
+      - name: Is a ${{ matrix.distribution }} PyPI token configured?
         id: token
         if: >-
-          github.event_name != 'workflow_dispatch' ||
-          inputs.target == 'all' || inputs.target == 'pypi' ||
-          inputs.target == matrix.package
+          matrix.auth == 'token' &&
+          (github.event_name != 'workflow_dispatch' ||
+           inputs.target == 'all' || inputs.target == 'pypi' ||
+           inputs.target == matrix.package)
         env:
           TOKEN: ${{ secrets[matrix.token] }}
           TOKEN_NAME: ${{ matrix.token }}
-          PKG: ${{ matrix.package }}
+          DIST: ${{ matrix.distribution }}
         run: |
           if [ -n "$TOKEN" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::$TOKEN_NAME is unset — skipping the chunkr-$PKG publish. See PUBLISHING.md §1c-ter."
+            echo "::warning::$TOKEN_NAME is unset — skipping the $DIST publish. See PUBLISHING.md §1c-bis."
           fi
-      - name: Publish to PyPI
+      - name: Publish to PyPI (API token)
         if: >-
+          matrix.auth == 'token' &&
           steps.token.outputs.present == 'true' &&
           (github.event_name != 'workflow_dispatch' ||
            (inputs.dry_run == false &&
@@ -636,6 +689,22 @@ jobs:
         with:
           packages-dir: dist-${{ matrix.package }}/
           password: ${{ secrets[matrix.token] }}
+          skip-existing: true
+      - name: Publish to PyPI (Trusted Publishing / OIDC)
+        # Adapters use a pending trusted publisher scoped to this job's GitHub
+        # environment (`pypi-langchain`, `pypi-llamaindex`). The environment
+        # name must be unique per PyPI project: PyPI rejects two pending
+        # publishers sharing the same repo/workflow/environment combination.
+        # With no `password:`, gh-action-pypi-publish exchanges the GitHub
+        # id-token (permissions.id-token: write) for a short-lived token.
+        if: >-
+          matrix.auth == 'oidc' &&
+          (github.event_name != 'workflow_dispatch' ||
+           (inputs.dry_run == false &&
+            (inputs.target == 'all' || inputs.target == 'pypi' || inputs.target == matrix.package)))
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-${{ matrix.package }}/
           skip-existing: true
 
   # ── 5b. crates.io via API token ─────────────────────────────────────────
@@ -729,3 +798,51 @@ jobs:
           TARBALL=$(ls ./dist/chunkr-wasm-*.tgz 2>/dev/null || true)
           [ -n "$TARBALL" ] || { echo "::error::No wasm tarball in dist/"; ls -la dist; exit 1; }
           npm publish "$TARBALL" --access public
+
+  # ── 5d. npm: the chunkr-mcp package (independent 0.x release) ───────────
+  # Manual dispatch only: `target=mcp` (optionally with dry_run=true to run
+  # npm ci + tests + pack without publishing). Versioned independently of the
+  # base package; skips upload when that version is already on npm.
+  # First publish needs a granular token/trusted publisher configured for
+  # `chunkr-mcp` (OIDC trusted publishing requires the package to exist).
+  npm-mcp:
+    name: Publish chunkr-mcp to npm
+    needs: [validate]
+    if: >-
+      always() &&
+      needs.validate.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.target == 'all' || inputs.target == 'mcp')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) once configured
+    environment: npm
+    defaults:
+      run:
+        working-directory: packages/chunkr-mcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          # Node 24 bundles npm >= 11.5.1, the floor for trusted publishing.
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run MCP tests
+        run: npm test
+      - name: Verify package packs cleanly
+        run: npm pack --dry-run
+      - name: Publish to npm
+        if: inputs.dry_run == false
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "chunkr-mcp@$VERSION" version >/dev/null 2>&1; then
+            echo "chunkr-mcp@$VERSION is already on npm — skipping."
+            exit 0
+          fi
+          npm publish --access public

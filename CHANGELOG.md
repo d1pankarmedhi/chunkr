@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Framework adapters and an MCP server.** Three integration packages let other
+toolchains use chunkr without writing glue code:
+  - `langchain-chunkr-rs` (PyPI, import `langchain_chunkr_rs`) — a LangChain
+    `TextSplitter` (`ChunkrTextSplitter`) with batched `split_documents`,
+    source-metadata preservation, chunkr chunk metadata, and `add_start_index`
+    support. Also installable via `pip install "chunkr-rs[langchain]"`.
+  - `llama-index-node-parser-chunkr-rs` (PyPI, import
+    `llama_index.node_parser.chunkr_rs`) — a LlamaIndex `NodeParser`
+    (`ChunkrNodeParser`) for `IngestionPipeline` / `Settings.node_parser` with
+    batched parsing, metadata merging, and inherited async parsing. Also
+    installable via `pip install "chunkr-rs[llamaindex]"`.
+  - `chunkr-mcp` (npm, `npx -y chunkr-mcp`) — a local stdio Model Context
+    Protocol server exposing `chunk_text`, `chunk_file` (including WASM PDF
+    page parsing) and `list_strategies` to MCP clients (Claude, Cursor, VS Code,
+    n8n, …) with no API key. Runs on `chunkr-wasm`.
+- Integration docs: rewritten LangChain and LlamaIndex guides, new MCP server
+  guide, updated migration guide and README; CI coverage for the adapters and
+  MCP server (`.github/workflows/ci.yml`); `pypi-extras` and an `npm-mcp` manual
+  publish job in the release workflow; adapter PyPI publishes use Trusted
+  Publishing (OIDC) with per-project environments (`pypi-langchain`,
+  `pypi-llamaindex`) so pending publishers do not collide (documented in
+  `PUBLISHING.md`).
+
 ## [1.7.0] - 2026-10-27
 
 A reach release: the same engine now ingests what corpora actually arrive as — archives,

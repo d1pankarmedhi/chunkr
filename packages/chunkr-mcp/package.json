@@ -1,0 +1,28 @@
+{
+  "name": "chunkr-mcp",
+  "version": "0.1.0",
+  "description": "Local Model Context Protocol server exposing chunkr's WASM chunkers and PDF loader to AI agents.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "chunkr-mcp": "bin/chunkr-mcp.js"
+  },
+  "mcpName": "io.github.d1pankarmedhi/chunkr-mcp",
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "start": "node bin/chunkr-mcp.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "chunkr-wasm": "^1.7.0",
+    "zod": "^4.6.7"
+  }
+}
