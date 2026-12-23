@@ -1,12 +1,14 @@
 # LlamaIndex Integration
 
-Chunkr integrates seamlessly with [LlamaIndex](https://www.llamaindex.ai/), enabling direct conversion into LlamaIndex `TextNode` objects for ingestion into index pipelines, graph stores, and query engines.
+Chunkr converts its `Document` objects to `llama_index.core.schema.TextNode`, ready for
+ingestion into [LlamaIndex](https://www.llamaindex.ai/) index pipelines and query
+engines.
 
 ---
 
-## Zero-Copy Adapters
+## Converters
 
-### 1. Batch Conversion via `chunkr.to_llamaindex`
+### 1. Batch conversion with `chunkr.to_llamaindex`
 Converts a list of Chunkr `Document` objects to a list of `llama_index.core.schema.TextNode` instances:
 
 ```python
@@ -18,7 +20,7 @@ chunks = chunkr.RecursiveChunker(chunk_size=500, overlap=50).chunk("Document con
 llamaindex_nodes = chunkr.to_llamaindex(chunks)
 ```
 
-### 2. Instance Methods on `Document`
+### 2. Instance methods on `Document`
 
 ```python
 import chunkr
@@ -34,16 +36,16 @@ back_to_chunkr = chunkr.Document.from_llamaindex(node)
 
 ---
 
-## End-to-End Recipe: Small-to-Big Retrieval with LlamaIndex
+## End-to-end recipe: small-to-big retrieval with LlamaIndex
 
-Small-to-big retrieval searches over tight child chunks for high semantic precision, then serves full parent context to the LLM:
+Small-to-big retrieval searches child chunks and passes the parent text to the model:
 
 ```python
 import chunkr
 from llama_index.core import VectorStoreIndex, StorageContext
 from llama_index.core.storage.docstore import SimpleDocumentStore
 
-# 1. Generate parent-child pairs in a single native pass
+# 1. Generate parent-child pairs in one pass
 hier = chunkr.HierarchicalChunker(
     parent_size=1500,
     parent_overlap=150,
@@ -52,7 +54,7 @@ hier = chunkr.HierarchicalChunker(
 )
 pairs = hier.chunk_hierarchical(document_text)
 
-# 2. Extract child chunks enriched with parent context metadata
+# 2. Attach parent context to each child
 child_docs = []
 for pair in pairs:
     parent_doc = pair["parent"]
@@ -61,7 +63,7 @@ for pair in pairs:
         child.metadata["parent_content"] = parent_doc.content
         child_docs.append(child)
 
-# 3. Export directly to LlamaIndex TextNodes
+# 3. Export to LlamaIndex TextNodes
 nodes = chunkr.to_llamaindex(child_docs)
 
 # 4. Build VectorStoreIndex over child nodes

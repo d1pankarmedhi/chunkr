@@ -1,10 +1,12 @@
 # WebAssembly & Edge Runtimes
 
-Chunkr compiles directly to WebAssembly via `wasm-bindgen`, delivering identical high-performance chunking algorithms in JavaScript/TypeScript environments with zero native C/C++ dependencies.
+The `chunkr-wasm` package compiles the Rust chunkers to WebAssembly with `wasm-bindgen`,
+so the same chunkers run in JavaScript and TypeScript environments without native C or
+C++ dependencies.
 
 ---
 
-## 📦 Installation
+## Installation
 
 ```bash
 npm install chunkr-wasm
@@ -12,15 +14,15 @@ npm install chunkr-wasm
 
 ---
 
-## ⚡ Cloudflare Workers (Edge API)
+## Cloudflare Workers and edge functions
 
-Run ultra-low-latency chunking directly inside Cloudflare Workers or Vercel Edge Functions:
+Run chunking inside a Cloudflare Worker or Vercel Edge Function:
 
 ```javascript
 import wasm from "chunkr-wasm/wasm";
 import { initSync, RecursiveChunker } from "chunkr-wasm/web";
 
-// Zero-latency synchronous initialization
+// Initialize synchronously from the bundled wasm module
 initSync(wasm);
 
 export default {
@@ -37,33 +39,33 @@ export default {
 
 ---
 
-## 🌐 Client-Side Browser (Vite / Next.js / React)
+## Browser (Vite, Next.js, React)
 
-Chunk sensitive files entirely inside the user's browser without sending unencrypted text to external servers:
+Chunk files inside the page so the text does not leave the browser:
 
 ```typescript
 import { RecursiveChunker, TokenChunker, countTokens } from "chunkr-wasm";
 
-// 1. Recursive semantic text splitting
+// 1. Recursive splitting
 const chunker = new RecursiveChunker(800, 100);
 const chunks = chunker.chunk(userUploadedDocumentText);
 
 console.log(`Generated ${chunks.length} chunks client-side.`);
 
-// 2. OpenAI token calculation in browser
+// 2. Token counting in the browser
 const tokenCount = countTokens(userUploadedDocumentText, "cl100k_base");
 console.log(`Total tokens: ${tokenCount}`);
 
-// 3. Exact OpenAI BPE token chunking
+// 3. Exact OpenAI BPE token splitting
 const tokenChunker = new TokenChunker(512, 50, "cl100k_base");
 const tokenChunks = tokenChunker.chunk(userUploadedDocumentText);
 ```
 
 ---
 
-## 📄 In-Memory PDF Parsing at the Edge
+## PDF parsing in WebAssembly
 
-Chunkr's PDF extractor also works in WebAssembly, parsing raw PDF byte buffers completely in-memory:
+The PDF extractor also builds for WebAssembly and accepts raw PDF bytes in memory:
 
 ```typescript
 import { PDFLoader, RecursiveChunker } from "chunkr-wasm";

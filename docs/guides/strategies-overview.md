@@ -1,61 +1,80 @@
 # Choosing a Chunking Strategy
 
-Selecting the right chunking strategy directly determines downstream retrieval accuracy, context fidelity, and embedding costs in RAG systems.
+The chunker decides where boundaries fall, which in turn sets what a retriever can match
+and how much of the source an LLM sees in one prompt.
 
 ---
 
-## 🧭 Decision Guide
+## Decision guide
 
-| If your document or use-case is... | Recommended Chunker | Why? |
+| If your input is... | Chunker | How it splits |
 | :--- | :--- | :--- |
-| **General prose, articles, books, reports** | `RecursiveChunker` | SIMD-accelerated splitting along natural separators (`\n\n`, `\n`, space). High throughput and natural boundaries. |
-| **Strict token limits for OpenAI models** | `TokenChunker` | Exact BPE token bounds (`cl100k_base`, `o200k_base`) ensuring zero token budget overflows. |
-| **Open-source LLMs (Llama 3, Mistral, Qwen, BGE)** | `HFTokenChunker` | Tokenizes directly against any Hugging Face `tokenizer.json` model file. |
-| **Small-to-Big RAG Architectures** | `HierarchicalChunker` | Generates tight child chunks for high-relevance vector matching while preserving large parent context for LLM generation. |
-| **Preserving full-document context in embeddings** | `LateChunker` | Embeds the full document first; calculates token boundaries and mean-pools vectors with bidirectional context. |
-| **Markdown docs, specifications, blogs** | `MarkdownChunker` | Parses header hierarchies (`#` through `######`) and injects breadcrumb paths into metadata. |
-| **Codebases (Python, Rust, JS, Go, SQL)** | `AstCodeChunker` or `CodeChunker` | Tree-sitter AST parses syntax boundaries (functions, classes) without splitting mid-statement. |
-| **Financial tables, CSVs, TSVs, Markdown tables** | `TableChunker` | Keeps tabular structure intact and automatically duplicates header rows on split chunks. |
-| **Legal contracts, claim verification, QA** | `PropositionChunker` | Breaks complex multi-fact sentences into atomic, self-contained factual propositions. |
-| **Dense documents needing standalone context** | `ContextualChunker` | Injects Anthropic-style situational document prefaces into each chunk for independent semantic clarity. |
-| **Search-time dynamic sizing** | `QueryAwareChunker` | Dynamically produces tight high-resolution chunks around query keywords and broader context elsewhere. |
-| **Multi-gigabyte log files, dumps, stdin** | `StreamChunker` | Constant-memory sliding-window streaming for multi-GB inputs without out-of-memory errors. |
-| **Production cleanup & token packing** | `ChunkPipeline` | Composable quality filtering, exact deduplication, chunk bin-packing, and SHA-256 ID generation. |
+| General prose, articles, books, reports | `RecursiveChunker` | Tries separators in order (`\n\n`, `\n`, space, characters) until chunks fit `chunk_size`. |
+| Text bound for OpenAI token budgets | `TokenChunker` | Counts `cl100k_base`, `o200k_base`, `p50k_base`, or `r50k_base` BPE tokens exactly. |
+| Text bound for an open-source model | `HFTokenChunker` | Counts tokens with the model's own `tokenizer.json`. |
+| Small-to-big retrieval | `HierarchicalChunker` | Emits linked parent and child chunks in one pass. |
+| Embeddings that need document context | `LateChunker` | Snaps token spans and pools full-document hidden states. |
+| Markdown docs, specs, blogs | `MarkdownChunker` | Splits on headings and records the breadcrumb path in `header_path`. |
+| Python or Rust source files | `AstCodeChunker` | Parses with tree-sitter and splits at function and class boundaries. |
+| Source in JS, TS, Go, C++, SQL, Python, or Rust | `CodeChunker` | Splits on regex boundary patterns for the language. |
+| Markdown tables, CSV, TSV | `TableChunker` | Splits rows and repeats the header row in every chunk. |
+| Sentences carrying several facts | `PropositionChunker` | Splits clauses into one proposition per chunk. |
+| Chunks read out of order | `ContextualChunker` | Prefixes each chunk with a supplied document title and context. |
+| Query-focused search | `QueryAwareChunker` | Sizes chunks tightly near query keywords and wider elsewhere. |
+| Transcript segments | `SubtitleChunker` | Splits by time window and keeps start and end times. |
+| Multi-gigabyte logs, dumps, stdin | `StreamChunker` | Slides a fixed window over the input without loading it all. |
+| Cleanup before embedding | `ChunkPipeline` | Filters, deduplicates, packs, and hashes chunks. |
 
 ---
 
-## 📊 Summary of Strategies by Category
+## Chunkers by category
 
-### 1. Text & Natural Language
-- **`RecursiveChunker`**: High-speed recursive splitter following semantic punctuation and whitespace.
-- **`SentenceChunker`**: Multi-byte UTF-8 sentence boundary detector with abbreviation guards (`Dr.`, `U.S.`, `e.g.`, decimals).
-- **`ParagraphChunker`**: Groups paragraphs separated by double linebreaks (`\n\n`).
-- **`CharacterChunker`**: Blazingly fast fixed-size character splitter (300+ MB/s).
-- **`WordChunker`**: Word-count based splitting.
+### Text and natural language
 
-### 2. Token-Accurate Splitters
-- **`TokenChunker`**: Native Rust BPE tokenization using `tiktoken-rs`.
-- **`HFTokenChunker`**: Universal Hugging Face tokenizer supporting Llama, Mistral, BERT, and custom models.
+- **`RecursiveChunker`**: recursive split on an ordered separator list.
+- **`SentenceChunker`**: sentence boundaries with abbreviation guards (`Dr.`, `U.S.`, `e.g.`) and decimal handling.
+- **`ParagraphChunker`**: groups paragraphs separated by `\n\n`.
+- **`CharacterChunker`**: fixed-width character slices (760 MB/s on the 1 MB benchmark).
+- **`WordChunker`**: fixed word counts.
 
-### 3. Code & Structural Formats
-- **`AstCodeChunker`**: Tree-sitter AST parser for Python and Rust syntax.
-- **`CodeChunker`**: Regex-based syntactic splitter for JS, TS, Go, C++, SQL, Rust, and Python.
-- **`MarkdownChunker`**: Preserves headings and metadata breadcrumbs.
-- **`TableChunker`**: Tabular splitting with header row duplication.
-- **`JsonChunker`**: Structure-aware JSON tree chunker.
-- **`HtmlChunker`**: DOM element boundary parser.
+### Token-accurate splitters
 
-### 4. Advanced RAG & Retrieval
-- **`HierarchicalChunker`**: Small-to-big parent-child chunk trees.
-- **`LateChunker`**: Full-document context with token span snapping and embedding pooling.
-- **`ContextualChunker`**: Document preface injection for isolated chunks.
-- **`QueryAwareChunker`**: Adaptive hotspot vs context sizing.
-- **`AgenticChunker`**: Discourse transition topic segmentation.
-- **`PropositionChunker`**: Atomic factual claim extraction.
+- **`TokenChunker`**: BPE tokenization through `tiktoken-rs`.
+- **`HFTokenChunker`**: any Hugging Face fast tokenizer.
 
-### 5. Ingestion & Optimization
-- **`PDFLoader`**: High-speed native PDF parsing (~700 pgs/s).
-- **`DirectoryLoader`**: Batch ingestion with file-extension auto-routing.
-- **`StreamChunker`**: Constant-memory streaming.
-- **`ChunkPacker`**: Bin-packs small adjacent chunks into token budget blocks.
-- **`ChunkPipeline`**: Quality filters, deduplication, packing, and hashing.
+### Code and structured formats
+
+- **`AstCodeChunker`**: tree-sitter parser for Python and Rust.
+- **`CodeChunker`**: regex separator splitter for JS, TS, Go, C++, SQL, Rust, and Python.
+- **`MarkdownChunker`**: splits on headings and writes `header_path` metadata.
+- **`TableChunker`**: row splits with the header repeated.
+- **`JsonChunker`**: splits JSON payloads into parseable fragments.
+- **`HtmlChunker`**: splits at block-level tags.
+
+### RAG and retrieval
+
+- **`HierarchicalChunker`**: parent-child chunk trees.
+- **`LateChunker`**: full-document embeddings with span snapping.
+- **`ContextualChunker`**: injects a supplied document context into each chunk.
+- **`QueryAwareChunker`**: smaller chunks around query terms, larger ones elsewhere.
+- **`AgenticChunker`**: splits on discourse markers and topic shifts.
+- **`PropositionChunker`**: one factual claim per chunk.
+
+### Ingestion and post-processing
+
+- **`PDFLoader`**: built-in PDF extraction (2,940 pages/s on the 2,066-page benchmark).
+- **`DirectoryLoader`**: recursive directory scan with routing by file extension.
+- **`StreamChunker`**: fixed-window streaming.
+- **`SubtitleChunker`**: time-window splits for transcripts.
+- **`ChunkPacker`**: merges small adjacent chunks up to a character budget.
+- **`ChunkPipeline`**: filters, deduplication, packing, and SHA-256 IDs.
+
+---
+
+## Where to read more
+
+- [Text & Tokens](text-and-tokens.md) for `RecursiveChunker`, `TokenChunker`, `HFTokenChunker`, `SentenceChunker`, `ParagraphChunker`, `CharacterChunker`, and `WordChunker`.
+- [Code & Structure](code-and-structure.md) for AST, regex, Markdown, table, JSON, and HTML chunkers.
+- [RAG & Advanced](rag-and-advanced.md) for hierarchical, late, semantic, contextual, query-aware, proposition, and agentic chunkers.
+- [Loaders & Streaming](loaders-and-streaming.md) for `PDFLoader`, `DirectoryLoader`, and `StreamChunker`.
+- [Pipelines & Packing](pipelines-and-packing.md) for `ChunkPacker` and `ChunkPipeline`.

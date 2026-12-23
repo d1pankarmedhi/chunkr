@@ -1,95 +1,95 @@
 # Installation
 
-Chunkr is engineered to be zero-friction across ecosystems. Pre-compiled native binaries are available for Python, Rust, CLI, and WebAssembly.
+Pre-compiled binaries are published for Python, Rust, the CLI, and WebAssembly.
 
 ---
 
-## 🐍 Python (`chunkr-rs`)
+## Python (`chunkr-rs`)
 
-Install `chunkr-rs` from PyPI via `pip` or your favorite package manager (`uv`, `poetry`, `pdm`, `conda`):
+Install from PyPI with `pip`, or with `uv`, `poetry`, or `pdm`:
 
 ```bash
 pip install chunkr-rs
 ```
-
-Or with `uv`:
 
 ```bash
 uv add chunkr-rs
 ```
 
 /// note | Package Naming
-On PyPI, the package is registered as **`chunkr-rs`** (to avoid name collisions). In your Python code, it is imported directly as **`import chunkr`**:
+The PyPI package is **`chunkr-rs`**. The module you import is **`chunkr`**:
 ```python
 import chunkr
 ```
 ///
 
-### Pre-Compiled Wheels
-Pre-compiled C-ABI binary wheels are built with Maturin and distributed for:
-- **Linux**: `x86_64` (glibc and musl), `aarch64` (ARM64)
-- **macOS**: `x86_64` (Intel), `arm64` (Apple Silicon M1/M2/M3/M4)
+### Pre-compiled wheels
+Wheels are built with Maturin and cover:
+- **Linux**: `x86_64` (glibc and musl), `aarch64`
+- **macOS**: `x86_64`, `arm64`
 - **Windows**: `x86_64`
-- **Python versions**: 3.8, 3.9, 3.10, 3.11, 3.12, 3.13
+- **Python**: 3.8, 3.9, 3.10, 3.11, 3.12, 3.13
 
-**No Rust toolchain or C compiler is needed to install pre-built wheels.**
+Installing a wheel needs no Rust toolchain and no C compiler.
 
-### Building from Source (Python)
-If you are developing Chunkr or running on an architecture without pre-built wheels:
+Optional extras add PDF and OCR backends, for example `pip install "chunkr-rs[pdf]"`. See
+[Parser & OCR Backends](../backends.md).
+
+### Building from source (Python)
+For development or for a platform without a wheel:
 
 ```bash
-# Clone the repository
 git clone https://github.com/d1pankarmedhi/chunkr.git
 cd chunkr
 
-# Install Maturin and compile with optimizations
 pip install maturin
 maturin develop --release
 ```
 
 ---
 
-## 🦀 Rust Crate (`chunkr`)
+## Rust crate (`chunkr`)
 
-Add `chunkr` directly to your Rust project's `Cargo.toml`:
+Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-chunkr = "1.4"
+chunkr = "1.7"
 ```
 
-Or run `cargo add`:
+Or run `cargo add chunkr`.
 
-```bash
-cargo add chunkr
-```
-
-### Feature Flags
+### Feature flags
 
 | Feature | Description | Default |
 | :--- | :--- | :--- |
-| `cli` | Enables Clap CLI dependencies and binary compilation | **Yes** |
-| `python` | Enables PyO3 bindings and CPython extension module | No |
-| `wasm` | Enables `wasm-bindgen` and web runtime bindings | No |
+| `cli` | Clap CLI dependencies and the `chunkr` binary | **Yes** |
+| `python` | PyO3 bindings and the CPython extension module | No |
+| `wasm` | `wasm-bindgen` bindings for web runtimes | No |
 
-If you are using Chunkr strictly as a Rust library without CLI overhead:
+To use the crate as a library without the CLI dependencies:
 
 ```toml
 [dependencies]
-chunkr = { version = "1.4", default-features = false }
+chunkr = { version = "1.7", default-features = false }
 ```
+
+PDF and OCR features (`pdf`, `pdf-ocr`, `pdf-ocr-ppocr`, and others) are listed in
+[Parser & OCR Backends](../backends.md).
 
 ---
 
-## 🌐 WebAssembly (`chunkr-wasm`)
+## WebAssembly (`chunkr-wasm`)
 
-Install the npm package for browsers, Node.js, and edge runtimes (Cloudflare Workers, Deno, Bun):
+Install the npm package for browsers, Node.js, and edge runtimes such as Cloudflare
+Workers, Deno, and Bun:
 
 ```bash
 npm install chunkr-wasm
 ```
 
-### Building Wasm from Source
+### Building Wasm from source
+
 ```bash
 # On Linux / macOS
 ./scripts/build_wasm.sh
@@ -100,16 +100,18 @@ npm install chunkr-wasm
 
 ---
 
-## ⚡ Standalone CLI (`chunkr-cli`)
+## CLI (`chunkr`)
 
-To install the `chunkr` CLI binary globally onto your system path:
+Install the `chunkr` binary into your path:
 
 ```bash
 cargo install --path . --bin chunkr
 ```
 
-Verify your installation:
+Check that it runs:
 
 ```bash
 chunkr --help
 ```
+
+See the [CLI Reference](../cli/reference.md) for flags and examples.

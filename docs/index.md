@@ -1,7 +1,7 @@
-# Chunkr ⚡
+# Chunkr
 
 <div align="center">
-  <p><strong>Blazingly Fast Document & Text Chunking for LLMs, Agents, and RAG Pipelines</strong></p>
+  <p><strong>Document and text chunking for LLMs, agents, and RAG pipelines</strong></p>
   <p>
     <a href="https://pypi.org/project/chunkr-rs/"><img src="https://img.shields.io/pypi/v/chunkr-rs.svg" alt="PyPI"></a>
     <a href="https://pypi.org/project/chunkr-rs/"><img src="https://img.shields.io/pypi/pyversions/chunkr-rs.svg" alt="Python Versions"></a>
@@ -12,80 +12,93 @@
 
 ---
 
-**Chunkr** (`chunkr-rs` on PyPI, `import chunkr`) is an ultra-high-performance document chunking and text-splitting engine written in Rust with native Python C-ABI bindings. Engineered specifically for Large Language Models (LLMs), Vector Databases (Chroma, Qdrant, Pinecone, Weaviate, Milvus), and Retrieval-Augmented Generation (RAG) pipelines, Chunkr delivers **up to ~580 MB/s measured throughput** with zero superfluous heap allocations — typically **3-10x faster** than pure-Python splitters on character/recursive/markdown strategies like LangChain's `RecursiveCharacterTextSplitter` and LlamaIndex node parsers.
+**Chunkr** (`chunkr-rs` on PyPI, `import chunkr`) splits documents and text into chunks.
+The engine is written in Rust, with Python bindings through PyO3, a CLI, and a
+WebAssembly build. It reads plain text, Markdown, source code, tables, JSON, HTML, and
+PDFs, and ships 22 chunkers, including Late Chunking, tree-sitter AST code splitting,
+and parent-child (small-to-big) trees.
+
+Measured on an Apple M4 (median of 15 runs): the recursive splitter processes prose at
+2,245 MB/s, against 747 MB/s for LangChain's `RecursiveCharacterTextSplitter`. See
+[benchmarks](benchmarks/performance.md) for the full results and the raw run files.
 
 /// tip | Package Names
-- **Python (pip)**: `pip install chunkr-rs` ➔ `import chunkr`
-- **Rust (cargo)**: `cargo add chunkr` ➔ `use chunkr::prelude::*;`
-- **WebAssembly (npm)**: `npm install chunkr-wasm` ➔ `import { RecursiveChunker } from "chunkr-wasm"`
+- **Python (pip)**: `pip install chunkr-rs` then `import chunkr`
+- **Rust (cargo)**: `cargo add chunkr` then `use chunkr::prelude::*;`
+- **WebAssembly (npm)**: `npm install chunkr-wasm` then `import { RecursiveChunker } from "chunkr-wasm"`
 ///
 
 ---
 
-## 🚀 Key Advantages
+## What it does
 
 <div class="grid cards" markdown>
 
--   :material-speedometer: **~580 MB/s Measured Throughput**
+-   :material-speedometer: **Rust core, Python bindings**
 
     ---
 
-    Built in memory-safe Rust with SIMD separator scanning and zero-copy string borrowing directly into Python.
+    SIMD separator scanning and zero-copy `&str` slicing in Rust. Python calls go
+    through PyO3, with the GIL released for batch work.
 
--   :material-brain: **18+ Chunking Strategies**
-
-    ---
-
-    From Recursive and Token BPE to Late Chunking, Tree-sitter AST code chunking, Table preservation, and Parent-Child trees.
-
--   :material-file-pdf-box: **Native PDF Extraction**
+-   :material-brain: **22 chunkers**
 
     ---
 
-    Built-in PDF parsing delivering ~700 pages/sec — **13.2x faster than pure-Python `pypdf`** and **1.5x faster than PyMuPDF** (measured) without external dependencies.
+    Recursive, Token BPE, Hugging Face tokenizers, Markdown breadcrumbs, tree-sitter
+    AST, table header preservation, Late Chunking, and parent-child trees.
 
--   :material-bridge: **Zero-Copy Ecosystem Bridges**
+-   :material-file-pdf-box: **Native PDF extraction**
 
     ---
 
-    Export directly to `langchain.Document` or `llama_index.TextNode` with zero runtime conversion overhead.
+    The built-in `lopdf` backend reads a 2,066-page book at 2,940 pages/s on the Apple
+    M4 benchmark, against 830 pages/s for PyMuPDF and 175 pages/s for pypdf.
+
+-   :material-bridge: **LangChain and LlamaIndex exports**
+
+    ---
+
+    `chunkr.to_langchain(chunks)` returns `langchain_core.documents.Document` objects
+    and `chunkr.to_llamaindex(chunks)` returns `llama_index.core.schema.TextNode`
+    objects, with no re-chunking step in between.
 
 </div>
 
 ---
 
-## ⚡ Quick Comparison
+## Comparison
 
-| Feature / Capability | Chunkr (`chunkr-rs`) | LangChain Splitters | LlamaIndex Node Parsers | Chonkie | Semchunk |
+| Capability | Chunkr | LangChain splitters | LlamaIndex parsers | Chonkie | Semchunk |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Core Architecture** | **Rust + PyO3 (Native)** | Pure Python | Pure Python | Python / Rust partial | Pure Python |
-| **Recursive Split Speed** | **~450 – 580 MB/s** | 200 – 350 MB/s | 150 – 300 MB/s | ~400 MB/s | ~100 MB/s |
-| **Fixed Char Speed** | **300+ MB/s** | 7 – 10 MB/s | 8 – 12 MB/s | ~50 MB/s | ~10 MB/s |
-| **Memory Strategy** | **Zero-Copy Slices** | String Duplication | Object Churn | String Duplication | String Duplication |
-| **Multithreading** | **Rayon (True Multi-core)** | ThreadPool (GIL bound) | Async / GIL bound | None | ProcessPool |
-| **Split Parity (LangChain)**| **On par (corpus-dependent)** | 100% (Baseline) | Variable | ~85% Match | Variable |
-| **Downstream RAG Accuracy** | **On par (CIs overlap)** | Baseline | Baseline | Lower MRR | Baseline |
-| **Late Chunking Support** | **Built-in (Span Snapping)** | ❌ None | Experimental | ❌ None | ❌ None |
-| **Tree-sitter AST Code** | **Built-in (Python & Rust)** | Regex-based | ❌ None | ❌ None | ❌ None |
-| **Native PDF Extraction** | **Built-in (~700 pgs/s)** | External (`pypdf`, `fitz`) | External (`pypdf`) | ❌ None | ❌ None |
+| Core implementation | Rust with PyO3 bindings | Python | Python | Python with Rust core | Python |
+| Recursive prose throughput | 2,245 MB/s | 747 MB/s | 10 MB/s (sentence splitter) | 222 MB/s | 41 MB/s |
+| Fixed-width splitting | 760 MB/s | 1.5 MB/s | not measured | 23 MB/s | not measured |
+| Parallel batch API | `par_chunk_documents`, `par_chunk_texts` (Rayon, GIL released) | none | none | none | none |
+| Late Chunking | built in | no | experimental | no | no |
+| Tree-sitter AST chunking | Python and Rust | no | no | no | no |
+| Native PDF extraction | built in | via `pypdf` or PyMuPDF | via `pypdf` | no | no |
+| LangChain / LlamaIndex export | built in | n/a | n/a | no | no |
+
+Numbers are from the same machine and run as the throughput table in
+[benchmarks](benchmarks/performance.md). Chunkr's `TokenChunker` is slower than
+Chonkie's (37 MB/s against 153 MB/s); the results file lists every case.
 
 ---
 
-## 🛠️ Code at a Glance
+## Code examples
 
 === "Python"
 
     ```python
     import chunkr
 
-    # High-performance recursive text splitting
     chunker = chunkr.RecursiveChunker(chunk_size=500, overlap=50)
     docs = chunker.chunk("Large document content goes here...")
 
     for doc in docs:
         print(doc.content, doc.metadata)
 
-    # Zero-copy export to LangChain and LlamaIndex
     lc_docs = chunkr.to_langchain(docs)
     li_nodes = chunkr.to_llamaindex(docs)
     ```
@@ -111,10 +124,8 @@
 === "CLI"
 
     ```bash
-    # Process files to JSONL with high-speed recursive splitting
     chunkr input.txt -s recursive -c 500 -o 50 -f jsonl > chunks.jsonl
 
-    # Ingest and auto-route an entire directory
     chunkr ./documents -s dir --format jsonl --out-file all_chunks.jsonl
     ```
 
@@ -130,29 +141,29 @@
 
 ---
 
-## 🏛️ Architecture Overview
+## Architecture
 
 ```mermaid
 graph TD
-    A["Raw Input: Text, PDF, Code, Markdown, Tables"] --> B["Chunkr Ingestion Layer"]
-    B --> C["SIMD Scanner & Token Windowing (Rust Core)"]
-    
-    subgraph "Core Engine (Zero-Copy)"
+    A["Input: text, PDF, code, Markdown, tables"] --> B["Ingestion layer"]
+    B --> C["SIMD scanner and token windowing (Rust core)"]
+
+    subgraph "Chunkers"
         C --> D1["Recursive / Sentence / Paragraph"]
-        C --> D2["OpenAI BPE / HF Tokenizer"]
-        C --> D3["Late Chunking (Span Snapper)"]
+        C --> D2["OpenAI BPE / HF tokenizer"]
+        C --> D3["Late Chunking (span snapper)"]
         C --> D4["Tree-sitter AST (Rust/Python)"]
-        C --> D5["Table & Markdown Breadcrumbs"]
+        C --> D5["Tables and Markdown breadcrumbs"]
     end
-    
-    D1 & D2 & D3 & D4 & D5 --> E["Rayon Multi-Core Thread Pool"]
-    E --> F["ChunkPipeline (Dedup + Pack + SHA-256)"]
-    
-    subgraph "Language & Ecosystem Bridges"
-        F --> G1["Python Bindings (chunkr-rs via PyO3)"]
-        F --> G2["Rust Crate (chunkr)"]
-        F --> G3["Wasm (chunkr-wasm)"]
-        F --> G4["Standalone CLI Binary"]
+
+    D1 & D2 & D3 & D4 & D5 --> E["Rayon thread pool"]
+    E --> F["ChunkPipeline (dedup, pack, SHA-256)"]
+
+    subgraph "Bindings"
+        F --> G1["Python (PyO3, chunkr-rs)"]
+        F --> G2["Rust crate (chunkr)"]
+        F --> G3["WebAssembly (chunkr-wasm)"]
+        F --> G4["CLI binary"]
     end
 
     G1 --> H1["LangChain Documents"]
@@ -162,9 +173,9 @@ graph TD
 
 ---
 
-## 🧭 Next Steps
+## Where to go next
 
-- **[Installation Guide](getting-started/installation.md)**: Install pre-built wheels or build from source.
-- **[5-Minute Quickstart](getting-started/quickstart.md)**: Jump right into practical chunking code.
-- **[Choosing a Strategy](guides/strategies-overview.md)**: Find the ideal chunking strategy for your specific use-case.
-- **[Benchmarks & Evaluation](benchmarks/performance.md)**: Review detailed throughput, memory, and RAG retrieval evaluations.
+- [Installation Guide](getting-started/installation.md): pre-built wheels, crates, npm package, or build from source.
+- [Quickstart](getting-started/quickstart.md): runnable examples for Python, Rust, and WebAssembly.
+- [Choosing a Strategy](guides/strategies-overview.md): which chunker fits which input.
+- [Benchmarks & Evaluation](benchmarks/performance.md): throughput, PDF, retrieval, and audio results with the commands to reproduce them.

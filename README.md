@@ -4,7 +4,7 @@
 
 **Rust-fast chunking for RAG, LLMs, and agents.**
 
-Text, PDFs, tables, code, Markdown, audio, and archives — 20+ strategies, one engine with native Python, Rust, and WASM bindings.
+Text, PDFs, tables, code, Markdown, audio, and archives. 20+ strategies, one engine with native Python, Rust, and WASM bindings.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/d1pankarmedhi/chunkr/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](https://github.com/d1pankarmedhi/chunkr/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/chunkr-rs?style=flat-square&logo=pypi&logoColor=white)](https://pypi.org/project/chunkr-rs/)
@@ -19,7 +19,7 @@ Text, PDFs, tables, code, Markdown, audio, and archives — 20+ strategies, one 
 
 </div>
 
-**2.2 GB/s** on prose · **3.3 GB/s** on code · **3,083 MB/s** on parallel batches. Benchmarked against LangChain, Chonkie, LlamaIndex, `semchunk` and `text-splitter` on identical corpora — [see the numbers](#benchmarks).
+**2.2 GB/s** on prose · **3.3 GB/s** on code · **3,083 MB/s** on parallel batches. Benchmarked against LangChain, Chonkie, LlamaIndex, `semchunk` and `text-splitter` on identical corpora. [See the numbers](#benchmarks).
 
 ## Install
 
@@ -50,7 +50,7 @@ cargo add chunkr --features audio  # pure-Rust audio decoding + speech timing
 ```python
 import chunkr
 
-# Prose, logs, docs — the default choice
+# Prose, logs, docs: the default choice
 chunks = chunkr.RecursiveChunker(chunk_size=1000, overlap=120).chunk(text)
 
 # Structure-aware
@@ -97,7 +97,7 @@ Every chunk is a `Document` with `.content` and `.metadata`.
 | **Deployment** | Python, Rust, WASM | Python only |
 | **Metadata** | Page, sheet, slide, heading path, row range, timestamp, archive entry | Usually start/end offsets |
 
-On the same corpora and matched chunk sizes, `RecursiveChunker` is **3.0×** faster than LangChain, **10.1×** faster than Chonkie, **13.1×** faster than `text-splitter`, and **54.8×** faster than `semchunk`. The only benchmarked workload where chunkr loses is BPE token chunking, where `tiktoken` encoding dominates the run — use `RecursiveChunker` unless you need exact token bounds.
+On the same corpora and matched chunk sizes, `RecursiveChunker` is **3.0×** faster than LangChain, **10.1×** faster than Chonkie, **13.1×** faster than `text-splitter`, and **54.8×** faster than `semchunk`. The only benchmarked workload where chunkr loses is BPE token chunking, where `tiktoken` encoding dominates the run; use `RecursiveChunker` unless you need exact token bounds.
 
 ## Which chunker?
 
@@ -153,9 +153,9 @@ Metadata rides along into every chunk (`page_number`, `sheet_name`, `slide_numbe
 
 **Columnar files** are the table unit. Install [`chunkr-tabular`](packages/chunkr-tabular), and Parquet/Arrow files dispatch like any other format, with `row_offset` / `row_count` metadata. Extensions register extractors, not chunkers; `chunkr.register_table_loader(name, extensions, loader)` adds a custom tabular format in plain Python.
 
-## PDF parsing and OCR — `chunkr-rs[pdf]`
+## PDF parsing and OCR (`chunkr-rs[pdf]`)
 
-The base package ships a lean `lopdf` extractor: the fastest text-only path (~2,900 pages/s), no layout. On PDFs with Identity-H fonts — common in modern exports — it cannot map the text and emits `?Identity-H Unimplemented?`. The optional extension adds layout-aware parsing via liteparse and maps everything into normal `Document`s:
+The base package ships a lean `lopdf` extractor: the fastest text-only path (~2,900 pages/s), no layout. On PDFs with Identity-H fonts (common in modern exports) it cannot map the text and emits `?Identity-H Unimplemented?`. The optional extension adds layout-aware parsing via liteparse and maps everything into normal `Document`s:
 
 ```bash
 pip install "chunkr-rs[pdf]"                    # or: pip install chunkr-pdf
@@ -182,9 +182,9 @@ OCR is pluggable and off by default. `ocr.mode="auto"` OCRs only pages whose tex
 | `paddleocr` | PaddleOCR 3.x, best CJK | `chunkr-pdf[ocr-paddle]` |
 | `easyocr` | EasyOCR, 80+ languages | `chunkr-pdf[ocr-easyocr]` |
 | `surya` | Surya OCR 2 (VLM) | `chunkr-pdf[ocr-surya]` + llama.cpp/vLLM |
-| your callable | `chunkr.register_ocr_backend("name", engine)` | — |
+| your callable | `chunkr.register_ocr_backend("name", engine)` | n/a |
 
-Rust users get the same engines through `pdf-ocr`, `pdf-ocr-ppocr` (in-process ONNX, accelerated with coreml/cuda/directml/openvino/tensorrt/webgpu), or any HTTP OCR server via `ocr.server_url`. Whole-document services that return page Markdown plug in as parser backends — `docling`, `mistral`, and any OpenAI-compatible VLM ship in `chunkr_pdf.parsers`.
+Rust users get the same engines through `pdf-ocr`, `pdf-ocr-ppocr` (in-process ONNX, accelerated with coreml/cuda/directml/openvino/tensorrt/webgpu), or any HTTP OCR server via `ocr.server_url`. Whole-document services that return page Markdown plug in as parser backends: `docling`, `mistral`, and any OpenAI-compatible VLM ship in `chunkr_pdf.parsers`.
 
 ## Audio and video
 
@@ -241,7 +241,7 @@ Works in browsers, Cloudflare Workers, and Node; PDFs can be chunked in memory a
 | Best retrieval recall? | **R@5 0.792** | LangChain 0.762 | ✅ **best at every k** |
 | Fewest cut answers? | **1.000 integrity** | 0.970 | ✅ **no answers cut** |
 | PDF text recovery? | **99.6%** | PyMuPDF 99.9% | ✅ **near-tie, 1.09× faster** |
-| Fastest BPE tokens? | 37 MB/s | **Chonkie 153 MB/s** | ❌ **0.25× — we lose** |
+| Fastest BPE tokens? | 37 MB/s | **Chonkie 153 MB/s** | ❌ **0.25×, we lose** |
 
 The BPE loss is shown deliberately: exact-token chunking is dominated by `tiktoken` encoding, and `RecursiveChunker` is the faster choice for normal prose.
 
@@ -270,10 +270,10 @@ Higher is better. Best competitor in each row; **bold** = chunkr wins.
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **chunkr** | **2,245** | **760** | **861** | **3,265** | 37 |
 | LangChain | 747 | 1.5 | 67 | 624 | 43 |
-| Chonkie | 222 | 23 | — | — | **153** |
-| text-splitter | 172 | — | 40 | 5.7 | 7.3 |
-| semchunk | 41 | — | — | — | — |
-| LlamaIndex | 9.8 | — | 19 | — | 2.0 |
+| Chonkie | 222 | 23 | n/a | n/a | **153** |
+| text-splitter | 172 | n/a | 40 | 5.7 | 7.3 |
+| semchunk | 41 | n/a | n/a | n/a | n/a |
+| LlamaIndex | 9.8 | n/a | 19 | n/a | 2.0 |
 
 </details>
 
@@ -311,12 +311,12 @@ Sentence-aware boundaries never cut an answer in two, and a CSV loads as a Markd
 
 | Reader | Time | Pages/s | Words recovered | Layout |
 | :--- | ---: | ---: | ---: | :--- |
-| **chunkr fast (`lopdf`)** | **703 ms** | **2,940** | 0.8% | — |
+| **chunkr fast (`lopdf`)** | **703 ms** | **2,940** | 0.8% | n/a |
 | **chunkr `[pdf]` (liteparse)** | 2,280 ms | 906 | **99.6%** | headings, tables |
-| PyMuPDF (`fitz`) | 2,489 ms | 830 | 99.9% | — |
-| pypdf (pure Python) | 11,827 ms | 175 | 99.5% | — |
+| PyMuPDF (`fitz`) | 2,489 ms | 830 | 99.9% | n/a |
+| pypdf (pure Python) | 11,827 ms | 175 | 99.5% | n/a |
 
-The fast path is the right default for clean PDFs and the wrong one for Identity-H fonts: it reads 0.8% of the textbook's words. `chunkr-rs[pdf]` recovers **99.6%** — matching PyMuPDF and pypdf — while staying faster than both, and adds 9,915 headings and 580 tables as chunk metadata. End to end (extract + recursive chunk), the textbook takes **764 ms** on the fast path (15.3× pypdf + LangChain) and **2,293 ms** with the extension (5.1× pypdf + LangChain). The fast-path time is speed only; on an Identity-H document its output is not usable for retrieval.
+The fast path is the right default for clean PDFs and the wrong one for Identity-H fonts: it reads 0.8% of the textbook's words. `chunkr-rs[pdf]` recovers **99.6%**, matching PyMuPDF and pypdf, while staying faster than both, and adds 9,915 headings and 580 tables as chunk metadata. End to end (extract + recursive chunk), the textbook takes **764 ms** on the fast path (15.3× pypdf + LangChain) and **2,293 ms** with the extension (5.1× pypdf + LangChain). The fast-path time is speed only; on an Identity-H document its output is not usable for retrieval.
 
 ## FAQ
 
@@ -328,7 +328,7 @@ The fast path is the right default for clean PDFs and the wrong one for Identity
 
 ## Contributing
 
-Issues and PRs welcome — see [`PUBLISHING.md`](PUBLISHING.md) for the release process and run `cargo test`, `pytest tests`, `pytest packages/chunkr-pdf/tests`, and `pytest packages/chunkr-tabular/tests` before opening one.
+Issues and PRs welcome. See [`PUBLISHING.md`](PUBLISHING.md) for the release process and run `cargo test`, `pytest tests`, `pytest packages/chunkr-pdf/tests`, and `pytest packages/chunkr-tabular/tests` before opening one.
 
 ## License
 

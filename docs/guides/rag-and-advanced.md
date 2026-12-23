@@ -1,16 +1,16 @@
 # RAG & Advanced Chunking
 
-Modern Retrieval-Augmented Generation (RAG) pipelines require advanced strategies beyond basic character splitting to maximize context retrieval accuracy and answer quality.
+These chunkers trade some speed for retrieval quality or structure.
 
 ---
 
 ## HierarchicalChunker (Small-to-Big Retrieval)
 
-Small-to-big retrieval resolves the fundamental tradeoff in RAG:
-- **Small chunks** (e.g. 200–300 chars) achieve high semantic matching precision in vector search.
-- **Large chunks** (e.g. 1,000–1,500 chars) provide sufficient context for LLMs to generate accurate answers without hallucinations.
+Small-to-big retrieval splits the retrieval unit from the generation unit:
+- **Small chunks** (200 to 300 characters, for example) match queries closely in vector search.
+- **Large chunks** (1,000 to 1,500 characters, for example) give the LLM enough surrounding text to answer.
 
-`HierarchicalChunker` produces linked parent-child relationships in a single native pass.
+`HierarchicalChunker` produces linked parent-child pairs in one native pass.
 
 ```python
 import chunkr
@@ -39,9 +39,10 @@ tree = hier_chunker.chunk_tree(document_text)
 
 ## LateChunker (Full-Document Contextual Embeddings)
 
-Traditional chunking splits text **before** embedding generation, meaning each chunk is embedded in isolation and loses global document context.
-
-**Late Chunking** encodes the entire document through the transformer embedding model first. Then, `LateChunker` snaps exact token span boundaries for each chunk and computes mean-pooled chunk embeddings directly from full-document representations:
+Chunking before embedding encodes each chunk on its own, without the surrounding
+document. **Late Chunking** runs the embedding model over the whole document first, then
+`LateChunker` snaps token span boundaries for each chunk and mean-pools the chunk vector
+from the full-document hidden states:
 
 ```mermaid
 graph LR
@@ -84,7 +85,8 @@ print(f"Generated {len(chunks)} chunks with shape {len(chunk_embeddings)}x{len(c
 
 ## SemanticChunker
 
-The `SemanticChunker` groups consecutive sentences based on embedding cosine similarity distances. When the semantic distance between adjacent sentences crosses a threshold percentile, a new chunk boundary is formed:
+`SemanticChunker` groups consecutive sentences by embedding similarity. A chunk boundary
+is placed where the distance between adjacent sentences crosses a threshold percentile:
 
 ```python
 import chunkr
@@ -102,7 +104,9 @@ docs = semantic_chunker.chunk(text)
 
 ## ContextualChunker
 
-Inspired by Anthropic's Contextual Retrieval technique, `ContextualChunker` enriches isolated chunks by prefixing them with a concise situational summary of the overall document. This guarantees that retrieved chunks remain intelligible when reviewed out of order:
+Following Anthropic's Contextual Retrieval technique, `ContextualChunker` prefixes each
+chunk with a supplied document title and context, so a chunk read on its own still says
+what document it came from:
 
 ```python
 import chunkr
@@ -142,7 +146,9 @@ docs = query_chunker.chunk(document_text)
 
 ## PropositionChunker
 
-Complex sentences often contain multiple independent factual claims. `PropositionChunker` splits multi-clause sentences into atomic propositions while propagating the grammatical subject, ideal for automated fact-checking and precision Q&A systems:
+A multi-clause sentence often carries several independent claims. `PropositionChunker`
+splits clauses into one proposition per chunk and carries the grammatical subject across
+the clauses, which suits fact-checking and precision Q&A:
 
 ```python
 import chunkr
@@ -163,7 +169,8 @@ for d in docs:
 
 ## AgenticChunker
 
-The `AgenticChunker` analyzes discourse markers, topic shifts, and transition phrases to segment multi-topic documents along cohesive thematic boundaries:
+`AgenticChunker` splits multi-topic documents at discourse markers, transition phrases,
+and topic shifts:
 
 ```python
 import chunkr

@@ -1,16 +1,17 @@
 # Architecture & Internals
 
-Understanding how Chunkr achieves **up to ~580 MB/s measured throughput** with zero superfluous heap allocations.
+How the Rust core slices text, scans separators, and releases the GIL for batch calls.
 
 ---
 
 ## 1. Zero-Copy Memory Model
 
-Pure-Python chunkers allocate new string objects repeatedly during text parsing:
+Pure-Python chunkers allocate new string objects as they split:
 1. Slicing a Python string (`s[start:end]`) copies UTF-8 bytes into a newly allocated heap object.
 2. Building intermediate lists of paragraphs and sentences triggers heavy garbage collector (GC) churn.
 
-Chunkr is engineered in Rust with a strict **zero-copy slicing architecture**:
+Chunkr works on byte offsets into the input buffer and builds Python `Document` objects
+only for the final chunks:
 
 ```mermaid
 graph TD
@@ -24,7 +25,7 @@ graph TD
 
 - Text is passed from Python as a contiguous C-level pointer.
 - The Rust engine computes start and end byte offsets (`start_char`, `end_char`) without copying memory.
-- Final `Document` instances are instantiated directly in the Python runtime through PyO3's native C-ABI, bypassing Python object churn entirely.
+- Final `Document` instances are built through PyO3 at the chunk boundary, not for every intermediate slice.
 
 ---
 
@@ -32,17 +33,18 @@ graph TD
 
 Finding separators like `\n\n`, `\n`, and whitespace in gigabyte-scale documents is often the primary bottleneck in recursive splitting.
 
-Chunkr employs vectorized Single Instruction, Multiple Data (SIMD) algorithms via `memchr`:
-- On modern x86_64 CPUs, **AVX2** and **AVX-512** instructions inspect 32 to 64 bytes of text per single CPU cycle.
-- On Apple Silicon (M-series) and ARM64 servers, **ARM NEON** instructions scan 16 bytes per cycle.
-
-This allows Chunkr to scan for paragraph and sentence breakpoints at throughputs exceeding **30 GB/s**, making separator identification effectively free.
+`memchr` selects a vectorized implementation at runtime: AVX2 or AVX-512 on x86_64 and
+NEON on ARM64. The recursive splitter calls `memchr::memmem` to locate multi-byte
+separators such as `\n\n` instead of walking the text one character at a time. This is
+the only place the crate links `memchr`; the other chunkers use byte and character
+iteration directly.
 
 ---
 
 ## 3. Rayon Multi-Threading & GIL Bypass
 
-CPython enforces a Global Interpreter Lock (GIL) that prevents pure-Python code from executing concurrently across multiple CPU cores within a single process. Multi-threaded Python libraries often degrade into lock contention.
+CPython's Global Interpreter Lock (GIL) stops pure-Python code from running on several
+cores in one process.
 
 When you call `par_chunk_documents()` or `par_chunk_texts()`:
 
@@ -55,11 +57,15 @@ py.allow_threads(|| {
 })
 ```
 
-1. Chunkr explicitly releases the Python GIL via `py.allow_threads`.
-2. The Rust work-stealing thread pool ([Rayon](https://github.com/rayon-rs/rayon)) distributes document chunking across all physical CPU cores simultaneously.
-3. Once all chunks are computed, the GIL is reacquired only for the brief instant needed to return the Python list.
+1. Chunkr releases the Python GIL with `py.allow_threads`.
+2. The Rust thread pool ([Rayon](https://github.com/rayon-rs/rayon)) distributes document chunking across threads.
+3. The GIL is reacquired to return the Python list.
 
-This yields **linear scaling with CPU core count** (e.g. 7.8x speedup on an 8-core CPU).
+On the committed `batch_100x50kb` benchmark (100 documents of 50 KB, Apple M4 with 10
+cores) `par_chunk_texts` runs at 3,083 MB/s against 1,817 MB/s for a sequential `chunk()`
+loop, a 1.7x difference. Single-document calls stay on one thread, so they do not scale
+with core count. Numbers are in
+[`benchmarks/results/chunking-20261011-005545.md`](https://github.com/d1pankarmedhi/chunkr/blob/main/benchmarks/results/chunking-20261011-005545.md).
 
 ---
 
@@ -93,7 +99,8 @@ $$
 e_j = \frac{1}{|S_j|} \sum_{i \in S_j} h_i
 $$
 
-The resulting vector $e_j$ provides high semantic resolution while retaining full global context.
+The resulting vector $e_j$ covers tokens before and after the chunk boundary as well as
+inside it.
 
 ---
 
@@ -101,10 +108,13 @@ The resulting vector $e_j$ provides high semantic resolution while retaining ful
 
 Traditional Python PDF loaders run through multiple translation layers:
 - `pypdf` is written in interpreted Python and parses binary byte arrays sequentially.
-- `PyMuPDF` / `fitz` requires compiling heavy C/C++ libraries (MuPDF).
+- `PyMuPDF` / `fitz` ships compiled C libraries (MuPDF).
 
 Chunkr embeds `lopdf` natively in Rust:
-1. **Cross-Reference Table (xref) Parsing**: Resolves PDF object offsets in constant time.
-2. **FlateDecode Stream Decompression**: High-speed zlib/deflate decompression in native machine code.
-3. **Font Mapping**: Direct extraction of glyph definitions (`ToUnicode` CMap tables) to map binary font glyphs into valid UTF-8 strings.
-4. **Zero Intermediaries**: Emits clean `Document` instances directly to Python at **~700 pages per second (measured)**.
+1. **Cross-reference table (xref) parsing**: resolves PDF object offsets.
+2. **FlateDecode stream decompression**: zlib/deflate decompression in native code.
+3. **Font mapping**: reads `ToUnicode` CMap tables to turn glyph ids into UTF-8 strings.
+4. **Direct output**: emits `Document` instances to Python at 2,940 pages/s on the
+   committed 2,066-page benchmark (fast backend, Apple M4). The `chunkr-rs[pdf]`
+   liteparse backend runs at 909 pages/s on the same book and recovers text the fast
+   backend misses on Identity-H fonts; see [Parser & OCR Backends](../backends.md).

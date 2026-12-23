@@ -1,14 +1,15 @@
 # LangChain Integration
 
-Chunkr provides zero-copy ecosystem bridges to [LangChain](https://www.langchain.com/), allowing you to replace LangChain's slower pure-Python splitters while maintaining full compatibility with all LangChain vector stores, retrievers, and agent tools.
+Chunkr converts its `Document` objects to `langchain_core.documents.Document`, so chunks
+from any Chunkr chunker go into LangChain vector stores, retrievers, and tools.
 
 ---
 
-## Zero-Copy Adapters
+## Converters
 
-Chunkr provides two convenient conversion methods:
+Two conversion paths:
 
-### 1. Batch Conversion via `chunkr.to_langchain`
+### 1. Batch conversion with `chunkr.to_langchain`
 Converts a list of Chunkr `Document` objects to a list of `langchain_core.documents.Document` instances:
 
 ```python
@@ -20,8 +21,8 @@ chunks = chunkr.RecursiveChunker(chunk_size=500, overlap=50).chunk("Document con
 langchain_docs = chunkr.to_langchain(chunks)
 ```
 
-### 2. Instance Methods on `Document`
-Each individual Chunkr `Document` also supports round-trip conversion:
+### 2. Instance methods on `Document`
+Each Chunkr `Document` converts in both directions:
 
 ```python
 import chunkr
@@ -37,24 +38,24 @@ back_to_chunkr = chunkr.Document.from_langchain(lc_doc)
 
 ---
 
-## End-to-End Recipe: PDF to Chroma Vector Database
+## End-to-end recipe: PDF to Chroma vector store
 
-Below is a complete recipe combining Chunkr's high-speed native PDF parser, Rayon-accelerated chunking, and ChromaDB ingestion:
+Load a PDF, chunk it, and index the chunks in Chroma:
 
 ```python
 import chunkr
 from langchain_community.vectorstores import Chroma
 from langchain_openai import OpenAIEmbeddings
 
-# 1. Native high-speed PDF loading (13.2x faster than pypdf)
+# 1. Native PDF loading (2,940 pages/s on the 2,066-page benchmark)
 loader = chunkr.PDFLoader()
 pages = loader.load_pages("quarterly_report.pdf")
 
-# 2. Multi-threaded parallel recursive chunking across all CPU cores
+# 2. Parallel recursive chunking across threads
 chunker = chunkr.RecursiveChunker(chunk_size=800, overlap=100)
 chunks = chunker.par_chunk_documents(pages)
 
-# 3. Convert to LangChain Document format
+# 3. Convert to LangChain Document objects
 langchain_docs = chunkr.to_langchain(chunks)
 
 # 4. Ingest into Chroma vector database

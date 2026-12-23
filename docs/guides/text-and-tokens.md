@@ -1,6 +1,6 @@
 # Text & Token Splitting
 
-Text and token-based chunkers form the core foundation of text processing in Chunkr.
+The text and token chunkers split plain input; the structured and retrieval chunkers build on them.
 
 ---
 
@@ -13,7 +13,7 @@ The `RecursiveChunker` recursively tests a list of separators (by default: `["\n
 ```python
 import chunkr
 
-# Standard setup
+# Configured chunker
 chunker = chunkr.RecursiveChunker(
     chunk_size=1000,
     overlap=200,
@@ -21,7 +21,7 @@ chunker = chunkr.RecursiveChunker(
 )
 
 # Chunk a single raw string
-docs = chunkr.chunk("Your long text here...")
+docs = chunker.chunk("Your long text here...")
 
 # Chunk existing Document objects
 docs = chunker.chunk_documents([doc1, doc2])
@@ -48,7 +48,9 @@ let chunks = chunker.chunk(text)?;
 
 ## TokenChunker (OpenAI BPE)
 
-The `TokenChunker` guarantees that output chunks do not exceed a given token threshold according to OpenAI's Byte Pair Encoding (BPE). It is backed by `tiktoken-rs` in Rust and maintains a process-wide cached tokenizer.
+`TokenChunker` keeps output chunks at or under a token threshold according to OpenAI's
+Byte Pair Encoding (BPE). It is backed by `tiktoken-rs` in Rust and caches the tokenizer
+across calls.
 
 ### Supported Encodings
 - `cl100k_base`: GPT-4, GPT-4 Turbo, GPT-3.5 Turbo, `text-embedding-ada-002`, `text-embedding-3-small`, `text-embedding-3-large`
@@ -78,7 +80,8 @@ print(f"Token count: {token_count}")
 
 ## HFTokenChunker (Hugging Face)
 
-The `HFTokenChunker` provides direct integration with Hugging Face tokenizers. It allows you to chunk text according to the exact vocabulary and subword tokenization of models like **Llama 3**, **Mistral**, **Qwen**, **DeepSeek**, and **BGE**.
+`HFTokenChunker` chunks text with the vocabulary and subword splits of models such as
+**Llama 3**, **Mistral**, **Qwen**, **DeepSeek**, and **BGE**.
 
 ### Initialization Modes
 
@@ -169,7 +172,9 @@ docs = chunker.chunk(text)
 
 ## CharacterChunker & WordChunker
 
-When raw speed is paramount (e.g. log ingestion, telemetry streams, or uniform slicing), `CharacterChunker` and `WordChunker` offer unmatched throughput exceeding **300 to 450 MB/s**:
+When a slice boundary does not matter (log ingestion, telemetry, fixed-width exports),
+`CharacterChunker` and `WordChunker` skip separator and sentence detection. The
+committed benchmark measures `CharacterChunker` at 760 MB/s on 1 MB of prose.
 
 ```python
 import chunkr

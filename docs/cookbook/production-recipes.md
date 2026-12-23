@@ -1,12 +1,14 @@
 # Production Recipes & Cookbook
 
-Tested patterns for deploying Chunkr in scalable microservices, vector databases, background workers, and serverless containers.
+Patterns for running Chunkr in microservices, vector stores, workers, and containers.
 
 ---
 
 ## 1. High-Throughput FastAPI Ingestion Endpoint
 
-Expose an ultra-fast REST API for document chunking that handles concurrent requests without blocking the event loop:
+An HTTP endpoint that moves chunking off the event loop. `asyncio.to_thread` runs the
+native call on a worker thread, so concurrent requests keep interleaving while chunks
+are produced:
 
 ```python
 import asyncio
@@ -15,7 +17,7 @@ import chunkr
 
 app = FastAPI(title="Chunkr Ingestion Microservice")
 
-# Reusable singleton chunkers (thread-safe)
+# Reusable singletons; each call takes only its own inputs
 recursive_chunker = chunkr.RecursiveChunker(chunk_size=800, overlap=100)
 pdf_loader = chunkr.PDFLoader()
 
@@ -56,7 +58,7 @@ async def chunk_pdf_endpoint(file: UploadFile = File(...)):
 
 ## 2. Batch Indexing into Qdrant Vector Database
 
-Chunk documents in parallel and push embeddings into Qdrant with payload metadata:
+Chunk documents and push embeddings into Qdrant with payload metadata:
 
 ```python
 import chunkr
@@ -117,7 +119,7 @@ for i in range(0, len(clean_chunks), BATCH_SIZE):
 
 ## 3. Asynchronous Worker Pipeline with Celery
 
-For background data pipelines processing millions of documents:
+For background pipelines over many documents:
 
 ```python
 from celery import Celery
@@ -150,7 +152,8 @@ def process_document_task(file_path: str):
 
 ## 4. Production Docker Container
 
-Minimal, hardened Docker container running Python 3.12 with Chunkr:
+Slim Docker image with the pre-built wheel, two uvicorn workers, and Rayon limited to
+four threads:
 
 ```dockerfile
 # Multi-stage build or slim runtime
