@@ -7,12 +7,18 @@ Chunkr ships a native LlamaIndex node parser, plus direct converters for
 
 ## Native adapter: `llama-index-node-parser-chunkr-rs`
 
-Install once — this pulls in `chunkr-rs` and `llama-index-core`:
+`llama-index-node-parser-chunkr-rs` is live at 0.1.0 on PyPI. It pulls in
+`chunkr-rs` and `llama-index-core`:
 
 ```bash
 pip install llama-index-node-parser-chunkr-rs
-# Once the next chunkr-rs release ships the extra, this resolves the adapter too:
-pip install "chunkr-rs[llamaindex]"
+```
+
+The `chunkr-rs[llamaindex]` extra is not in `chunkr-rs` 1.7.0 yet; it resolves
+the adapter from the next `chunkr-rs` release onward:
+
+```bash
+pip install "chunkr-rs[llamaindex]"  # available after the next chunkr-rs release
 ```
 
 `ChunkrNodeParser` subclasses `llama_index.core.node_parser.TextSplitter`, so it

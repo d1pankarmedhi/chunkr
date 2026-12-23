@@ -14,6 +14,23 @@ telemetry. Chunks come back as structured JSON with content and metadata.
 
 Requires Node.js 20+.
 
+`chunkr-mcp` 0.1.0 is not yet published to npm. Until it is, run it from a
+checkout of this repository:
+
+```bash
+cd packages/chunkr-mcp
+npm install
+node bin/chunkr-mcp.js
+```
+
+Or from the repository root:
+
+```bash
+node packages/chunkr-mcp/bin/chunkr-mcp.js
+```
+
+Once published, run it with `npx`:
+
 ```bash
 npx -y chunkr-mcp
 ```
@@ -25,16 +42,20 @@ npm install -g chunkr-mcp
 chunkr-mcp
 ```
 
-From a checkout of this repository, run `node packages/chunkr-mcp/bin/chunkr-mcp.js`.
-
 ---
 
 ## Client configuration
 
-The server speaks JSON-RPC over stdio. Use `npx -y chunkr-mcp` (or a global
-`chunkr-mcp` binary) as the command.
+The server speaks JSON-RPC over stdio. Once `chunkr-mcp` is published, use `npx -y chunkr-mcp`
+(or a global `chunkr-mcp` binary) as the command. Until then, point clients at the
+local checkout: use `node` as the command with the absolute path to
+`packages/chunkr-mcp/bin/chunkr-mcp.js` as its only argument, for example
+`node /path/to/chunkr/packages/chunkr-mcp/bin/chunkr-mcp.js`.
 
-**Claude Desktop** (`claude_desktop_config.json`):
+The snippets below show the published-package form; until publication, use that
+local `node <path>` form instead.
+
+**Claude Desktop** (`claude_desktop_config.json`; replace `command`/`args` with the local `node <path>` form above until published):
 
 ```json
 {
@@ -51,6 +72,8 @@ The server speaks JSON-RPC over stdio. Use `npx -y chunkr-mcp` (or a global
 
 ```bash
 claude mcp add chunkr -- npx -y chunkr-mcp
+# before the npm publish:
+claude mcp add chunkr -- node /path/to/chunkr/packages/chunkr-mcp/bin/chunkr-mcp.js
 ```
 
 **Cursor** (`.cursor/mcp.json`):

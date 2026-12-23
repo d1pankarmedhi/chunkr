@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `chunkr` (Rust crate) and `chunkr-rs` (PyPI package) are documented in this file.
+All notable changes to `chunkr` (Rust crate), `chunkr-rs` (PyPI package), and the extension, adapter and MCP packages are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -11,26 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Framework adapters and an MCP server.** Three integration packages let other
 toolchains use chunkr without writing glue code:
-  - `langchain-chunkr-rs` (PyPI, import `langchain_chunkr_rs`) — a LangChain
+  - `langchain-chunkr-rs` (PyPI, import `langchain_chunkr_rs`): a LangChain
     `TextSplitter` (`ChunkrTextSplitter`) with batched `split_documents`,
     source-metadata preservation, chunkr chunk metadata, and `add_start_index`
-    support. Also installable via `pip install "chunkr-rs[langchain]"`.
+    support. The package is live on PyPI at 0.1.0. The
+    `chunkr-rs[langchain]` extra activates with the next base release; PyPI
+    `chunkr-rs` 1.7.0 predates it.
   - `llama-index-node-parser-chunkr-rs` (PyPI, import
-    `llama_index.node_parser.chunkr_rs`) — a LlamaIndex `NodeParser`
+    `llama_index.node_parser.chunkr_rs`): a LlamaIndex `NodeParser`
     (`ChunkrNodeParser`) for `IngestionPipeline` / `Settings.node_parser` with
-    batched parsing, metadata merging, and inherited async parsing. Also
-    installable via `pip install "chunkr-rs[llamaindex]"`.
-  - `chunkr-mcp` (npm, `npx -y chunkr-mcp`) — a local stdio Model Context
+    batched parsing, metadata merging, and inherited async parsing. The package
+    is live on PyPI at 0.1.0. The `chunkr-rs[llamaindex]` extra activates with
+    the next base release.
+  - `chunkr-mcp` (npm, `npx -y chunkr-mcp`): a local stdio Model Context
     Protocol server exposing `chunk_text`, `chunk_file` (including WASM PDF
     page parsing) and `list_strategies` to MCP clients (Claude, Cursor, VS Code,
-    n8n, …) with no API key. Runs on `chunkr-wasm`.
+    n8n, ...) with no API key. It runs on `chunkr-wasm`. Version 0.1.0 is not
+    yet on npm. The first publish is manual (`npm login`, then
+    `npm publish --access public` from `packages/chunkr-mcp`) before npm
+    Trusted Publishing can be configured (see `PUBLISHING.md` §1c-bis); future
+    versions ship via manual dispatch `target=mcp`.
 - Integration docs: rewritten LangChain and LlamaIndex guides, new MCP server
-  guide, updated migration guide and README; CI coverage for the adapters and
-  MCP server (`.github/workflows/ci.yml`); `pypi-extras` and an `npm-mcp` manual
-  publish job in the release workflow; adapter PyPI publishes use Trusted
-  Publishing (OIDC) with per-project environments (`pypi-langchain`,
-  `pypi-llamaindex`) so pending publishers do not collide (documented in
-  `PUBLISHING.md`).
+  guide, updated migration guide and README; CI coverage for the extensions,
+  adapters and MCP server (`.github/workflows/ci.yml`); `pypi-extras` extended
+  to publish the framework adapters (live at 0.1.0 via Trusted Publishing /
+  OIDC) alongside `chunkr-tabular`/`chunkr-audio`, plus an `npm-mcp` manual
+  publish job in the release workflow; per-project environments
+  (`pypi-langchain`, `pypi-llamaindex`) keep the trusted publishers distinct
+  (documented in `PUBLISHING.md`).
 
 ## [1.7.0] - 2026-10-27
 

@@ -390,8 +390,8 @@ jobs:
 
   # ── 5a. PyPI via API token ──────────────────────────────────────────────
   # Token: PyPI → Account settings → API tokens (scope: chunkr-rs project).
-  # Stored as repo/environment secret PYPI_API_TOKEN. See PUBLISHING.md §1.
-  # TODO: migrate to Trusted Publishing (OIDC) — no long-lived secret.
+  # Stored as environment secret PYPI_API_TOKEN in the `pypi` environment.
+  # See PUBLISHING.md §1. TODO: migrate to Trusted Publishing (OIDC).
   pypi:
     name: Publish to PyPI
     needs: [validate, smoke-wheels, wheels-windows, wheels-macos, github]
@@ -425,9 +425,8 @@ jobs:
 
   # ── 5b. PyPI: the `chunkr-pdf` extension (separate distribution) ────────
   # It pins `chunkr-rs>=<this release>`, so it publishes after the base package.
-  # Token: secret PYPI_API_TOKEN_PDF — account-scoped for the first release
-  # (PyPI cannot scope a token to a project that does not exist yet), rotated to
-  # project scope right after. See PUBLISHING.md §1c-bis.
+  # Token: environment secret PYPI_API_TOKEN_PDF (project-scoped, in the `pypi`
+  # environment). See PUBLISHING.md §1c-bis.
   pypi-pdf:
     name: Publish chunkr-pdf to PyPI
     needs: [validate, pypi]
@@ -447,7 +446,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    environment: pypi # same gate as the base package; holds both PyPI tokens
+    environment: pypi # same gate as the base package; holds the base + extension PyPI tokens
     steps:
       - uses: actions/checkout@v4
         with:
@@ -515,11 +514,8 @@ jobs:
           # PyPI this release simply keeps that version instead of failing.
           skip-existing: true
 
-  # ── 5b-ter. PyPI: the `chunkr-tabular` and `chunkr-audio` extensions ─────
-  # Same shape as the pdf job but driven by a matrix, because these two are the
-  # packages the base extras point at (`chunkr-rs[tabular]`, `chunkr-rs[audio]`).
-  # Their tokens are checked per package, so a release proceeds with whichever
-  # extensions are configured and warns about the rest instead of failing.
+  # 5b-ter. PyPI matrix: chunkr-tabular, chunkr-audio, and OIDC adapters.
+  # Extension tokens are optional per package; missing ones warn, not fail.
   pypi-extras:
     name: Publish ${{ matrix.distribution }} to PyPI
     needs: [validate, pypi]
@@ -570,7 +566,7 @@ jobs:
               import chunkr, chunkr_audio
               print('transcribers:', chunkr.transcribers())
               assert 'whisper' in chunkr.transcribers(), 'entry point not discovered'
-          # PyPI pending publishers are unique per (repo, workflow, environment),
+          # PyPI trusted publishers are unique per (repo, workflow, environment),
           # so each OIDC project needs its own GitHub environment name.
           - package: langchain
             distribution: langchain-chunkr-rs
@@ -691,12 +687,8 @@ jobs:
           password: ${{ secrets[matrix.token] }}
           skip-existing: true
       - name: Publish to PyPI (Trusted Publishing / OIDC)
-        # Adapters use a pending trusted publisher scoped to this job's GitHub
-        # environment (`pypi-langchain`, `pypi-llamaindex`). The environment
-        # name must be unique per PyPI project: PyPI rejects two pending
-        # publishers sharing the same repo/workflow/environment combination.
-        # With no `password:`, gh-action-pypi-publish exchanges the GitHub
-        # id-token (permissions.id-token: write) for a short-lived token.
+        # Trusted Publishers scoped to `pypi-langchain` / `pypi-llamaindex`
+        # (names stay unique per PyPI project); no `password:`, id-token exchanged.
         if: >-
           matrix.auth == 'oidc' &&
           (github.event_name != 'workflow_dispatch' ||
@@ -800,11 +792,9 @@ jobs:
           npm publish "$TARBALL" --access public
 
   # ── 5d. npm: the chunkr-mcp package (independent 0.x release) ───────────
-  # Manual dispatch only: `target=mcp` (optionally with dry_run=true to run
-  # npm ci + tests + pack without publishing). Versioned independently of the
-  # base package; skips upload when that version is already on npm.
-  # First publish needs a granular token/trusted publisher configured for
-  # `chunkr-mcp` (OIDC trusted publishing requires the package to exist).
+  # Manual dispatch (`target=mcp` or `all`); skips versions already on npm.
+  # First publish (0.1.0) is manual: `npm login` + `npm publish --access public`
+  # from packages/chunkr-mcp, then configure npm Trusted Publishing (env `npm`).
   npm-mcp:
     name: Publish chunkr-mcp to npm
     needs: [validate]

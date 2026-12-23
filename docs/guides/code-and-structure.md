@@ -150,7 +150,7 @@ Both chunks retain the table header (`| Timestamp | User | Action | Status |`) a
 import chunkr
 
 json_str = '{"users": [{"id": 1, "name": "Alice"}, {"id": 2, "name": "Bob"}], "metadata": {"version": 1}}'
-chunker = chunkr.JsonChunker(max_characters=100)
+chunker = chunkr.JsonChunker(max_size=100)
 json_chunks = chunker.chunk(json_str)
 ```
 

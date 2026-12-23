@@ -34,7 +34,7 @@ class RecursiveChunker:
     def __init__(
         self,
         chunk_size: int = 1000,
-        overlap: int = 200,
+        overlap: int = 120,
         separators: Optional[List[str]] = None,
     ) -> None: ...
 
@@ -54,7 +54,7 @@ class CharacterChunker:
 ### `chunkr.WordChunker`
 ```python
 class WordChunker:
-    def __init__(self, words_per_chunk: int = 200, overlap: int = 20) -> None: ...
+    def __init__(self, chunk_size: int = 200, overlap: int = 20) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
 ```
 
@@ -76,8 +76,7 @@ class ParagraphChunker:
     def __init__(
         self,
         paragraphs_per_chunk: int = 2,
-        overlap: int = 1,
-        max_characters: Optional[int] = None,
+        overlap: int = 0,
     ) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
 ```
@@ -121,7 +120,7 @@ class HFTokenChunker:
 ### `chunkr.AstCodeChunker`
 ```python
 class AstCodeChunker:
-    def __init__(self, language: str = "python", max_chunk_size: int = 1500) -> None: ...
+    def __init__(self, language: str = "rust", max_chunk_size: int = 1500) -> None: ...
     def chunk(self, code: str) -> List[Document]: ...
 ```
 
@@ -130,9 +129,9 @@ class AstCodeChunker:
 class CodeChunker:
     def __init__(
         self,
-        language: str = "python",  # python, rust, javascript, typescript, go, cpp, sql
-        chunk_size: int = 1000,
-        overlap: int = 150,
+        language: str = "rust",  # rust, python, javascript, typescript, go, cpp, sql, markdown
+        chunk_size: int = 1500,
+        overlap: int = 200,
     ) -> None: ...
     def chunk(self, code: str) -> List[Document]: ...
 ```
@@ -140,28 +139,39 @@ class CodeChunker:
 ### `chunkr.MarkdownChunker`
 ```python
 class MarkdownChunker:
-    def __init__(self, chunk_size: int = 1000, overlap: int = 150) -> None: ...
+    def __init__(
+        self,
+        chunk_size: int = 1000,
+        overlap: int = 150,
+        include_header_in_content: bool = True,
+    ) -> None: ...
     def chunk(self, markdown: str) -> List[Document]: ...
 ```
 
 ### `chunkr.TableChunker`
 ```python
 class TableChunker:
-    def __init__(self, rows_per_chunk: int = 10, overlap_rows: int = 1) -> None: ...
+    def __init__(
+        self,
+        chunk_size: int = 1000,
+        rows_per_chunk: Optional[int] = None,
+        overlap_rows: int = 1,
+        format: str = "auto",  # auto, markdown, csv, tsv
+    ) -> None: ...
     def chunk(self, table_text: str) -> List[Document]: ...
 ```
 
 ### `chunkr.JsonChunker`
 ```python
 class JsonChunker:
-    def __init__(self, max_characters: int = 1000) -> None: ...
+    def __init__(self, max_size: int = 1500) -> None: ...
     def chunk(self, json_str: str) -> List[Document]: ...
 ```
 
 ### `chunkr.HtmlChunker`
 ```python
 class HtmlChunker:
-    def __init__(self, chunk_size: int = 1000, overlap: int = 150) -> None: ...
+    def __init__(self, chunk_size: int = 1200, overlap: int = 150) -> None: ...
     def chunk(self, html: str) -> List[Document]: ...
 ```
 
@@ -190,10 +200,11 @@ class SubtitleChunker:
 class HierarchicalChunker:
     def __init__(
         self,
-        parent_size: int = 1200,
-        parent_overlap: int = 120,
-        child_size: int = 300,
-        child_overlap: int = 30,
+        parent_size: int = 2000,
+        parent_overlap: int = 200,
+        child_size: int = 400,
+        child_overlap: int = 50,
+        include_parents: bool = True,
     ) -> None: ...
 
     def chunk_hierarchical(self, text: str) -> List[Dict[str, Any]]: ...
@@ -203,7 +214,13 @@ class HierarchicalChunker:
 ### `chunkr.LateChunker`
 ```python
 class LateChunker:
-    def __init__(self, chunk_size: int = 400, overlap: int = 40) -> None: ...
+    def __init__(
+        self,
+        encoding: str = "cl100k_base",
+        chunk_size: int = 500,
+        overlap: int = 50,
+        normalize: bool = True,
+    ) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
     def pool_embeddings(
         self,
@@ -217,7 +234,9 @@ class LateChunker:
 class SemanticChunker:
     def __init__(
         self,
-        threshold_percentile: float = 90.0,
+        percentile: float = 90.0,
+        min_size: int = 100,
+        max_size: int = 2000,
         buffer_size: int = 1,
     ) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
@@ -228,10 +247,9 @@ class SemanticChunker:
 class ContextualChunker:
     def __init__(
         self,
-        chunk_size: int = 500,
-        overlap: int = 50,
-        document_title: Optional[str] = None,
-        context_preface: Optional[str] = None,
+        chunk_size: int = 1000,
+        overlap: int = 200,
+        max_context_chars: int = 200,
     ) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
 ```
@@ -242,8 +260,10 @@ class QueryAwareChunker:
     def __init__(
         self,
         query: str,
-        hotspot_sentences: int = 1,
-        context_sentences: int = 3,
+        hotspot_sentences: int = 2,
+        hotspot_overlap: int = 1,
+        context_sentences: int = 5,
+        relevance_threshold: float = 0.1,
     ) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
 ```
@@ -251,14 +271,18 @@ class QueryAwareChunker:
 ### `chunkr.PropositionChunker`
 ```python
 class PropositionChunker:
-    def __init__(self) -> None: ...
+    def __init__(
+        self,
+        propositions_per_chunk: int = 1,
+        overlap: int = 0,
+    ) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
 ```
 
 ### `chunkr.AgenticChunker`
 ```python
 class AgenticChunker:
-    def __init__(self, min_chars: int = 100, max_chars: int = 1000) -> None: ...
+    def __init__(self, min_chars: int = 150, max_chars: int = 1200) -> None: ...
     def chunk(self, text: str) -> List[Document]: ...
 ```
 
@@ -325,7 +349,7 @@ worksheet, slide, chapter, cue, archive member, or transcript segment.
 ### `chunkr.ChunkPacker`
 ```python
 class ChunkPacker:
-    def __init__(self, max_characters: int = 1000) -> None: ...
+    def __init__(self, max_characters: int = 1000, separator: str = "\n\n") -> None: ...
     def pack(self, chunks: List[Document]) -> List[Document]: ...
 ```
 
@@ -347,7 +371,9 @@ class ChunkPipeline:
 ## Ecosystem Bridges
 
 ```python
-def to_langchain(chunks: List[Document]) -> List[Any]: ...
-def to_llamaindex(chunks: List[Document]) -> List[Any]: ...
-def to_dict_list(chunks: List[Document]) -> List[Dict[str, Any]]: ...
+def to_langchain(docs: List[Document]) -> List[Any]: ...
+def from_langchain(docs: List[Any]) -> List[Document]: ...
+def to_llamaindex(docs: List[Document]) -> List[Any]: ...
+def from_llamaindex(nodes: List[Any]) -> List[Document]: ...
+def to_dict_list(docs: List[Document]) -> List[Dict[str, Any]]: ...
 ```
