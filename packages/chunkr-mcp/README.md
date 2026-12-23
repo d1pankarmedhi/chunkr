@@ -218,7 +218,7 @@ Call `list_strategies` for the authoritative machine-readable option list.
 - `semantic` uses chunkr's built-in lexical embedder (no model download), so quality is lexical rather than neural.
 - PDF support reads text from the file as-is; scanned/image-only PDFs with no text layer produce little or no content. Encrypted PDFs will fail with a tool error.
 - `chunk_text` accepts the strategies above; `proposition`, `hierarchical`, `query-aware`, and `stream` chunkers are not exposed.
-- Node.js 18 or newer is required.
+- Node.js 20 or newer is required.
 
 ## Development
 
