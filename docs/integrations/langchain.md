@@ -1,73 +1,150 @@
 # LangChain Integration
 
-Chunkr converts its `Document` objects to `langchain_core.documents.Document`, so chunks
-from any Chunkr chunker go into LangChain vector stores, retrievers, and tools.
+Chunkr ships a native LangChain `TextSplitter`, plus direct converters for moving
+Chunkr `Document`s into existing LangChain pipelines.
 
 ---
 
-## Converters
+## Native adapter: `langchain-chunkr-rs`
 
-Two conversion paths:
+Install once — this pulls in `chunkr-rs`, `langchain-core`, and
+`langchain-text-splitters`:
 
-### 1. Batch conversion with `chunkr.to_langchain`
-Converts a list of Chunkr `Document` objects to a list of `langchain_core.documents.Document` instances:
-
-```python
-import chunkr
-
-chunks = chunkr.RecursiveChunker(chunk_size=500, overlap=50).chunk("Document content...")
-
-# Convert entire list to LangChain format
-langchain_docs = chunkr.to_langchain(chunks)
+```bash
+pip install langchain-chunkr-rs
+# Once the next chunkr-rs release ships the extra, this resolves the adapter too:
+pip install "chunkr-rs[langchain]"
 ```
 
-### 2. Instance methods on `Document`
-Each Chunkr `Document` converts in both directions:
+`ChunkrTextSplitter` subclasses `langchain_text_splitters.TextSplitter`, so it
+drops into any place that accepts a LangChain splitter (`split_documents`,
+`create_documents`, `transform_documents`, and the async path inherited from the
+base class):
 
 ```python
-import chunkr
-from langchain_core.documents import Document as LCDocument
+from langchain_core.documents import Document
+from langchain_chunkr_rs import ChunkrTextSplitter
 
-# Chunkr -> LangChain
-chunk = chunkr.Document("Text snippet", {"page": 1})
-lc_doc = chunk.to_langchain()
+splitter = ChunkrTextSplitter(chunk_size=800, chunk_overlap=100)
 
-# LangChain -> Chunkr
-back_to_chunkr = chunkr.Document.from_langchain(lc_doc)
+chunks = splitter.split_documents(
+    [Document(page_content=text, metadata={"source": "handbook.md"})]
+)
+print(chunks[0].page_content)
+print(chunks[0].metadata)
+# {'source': 'handbook.md', 'doc_index': 0, 'chunk_index': 0, 'length': ...}
 ```
+
+Every output document carries its input document's metadata plus the chunkr
+chunk metadata (`chunk_index`, `length`, `doc_index`, and strategy-specific
+fields such as `header_path` for Markdown or table spans for tables).
+`add_start_index=True` is supported and adds `start_index` (the character offset
+of the chunk in its source text).
+
+### Strategies
+
+| `strategy` | chunkr chunker | `chunk_size` / `chunk_overlap` meaning |
+| :--- | :--- | :--- |
+| `recursive` (default) | `RecursiveChunker` | characters / chars. Optional `separators=[...]`. |
+| `markdown` | `MarkdownChunker` | characters / chars. Adds `header_path`, `headers`. |
+| `token` | `TokenChunker` | BPE tokens / tokens. Set `encoding="o200k_base"` etc. |
+| `code` | `CodeChunker` | characters / chars. Set `language="python"`. |
+| `html` | `HtmlChunker` | characters / chars. |
+| `json` | `JsonChunker` | max characters / unused. |
+| `table` | `TableChunker` | characters / pass `rows_per_chunk` and `format` via `chunker_options`. |
+| `character` | `CharacterChunker` | characters / chars. |
+| `word` | `WordChunker` | words / words. |
+
+```python
+from langchain_chunkr_rs import ChunkrTextSplitter
+
+markdown = ChunkrTextSplitter(
+    chunk_size=800, chunk_overlap=80, strategy="markdown",
+    chunker_options={"include_header_in_content": False},
+)
+tokens = ChunkrTextSplitter(
+    chunk_size=512, chunk_overlap=50, strategy="token", encoding="cl100k_base"
+)
+python_code = ChunkrTextSplitter(
+    chunk_size=1500, chunk_overlap=200, strategy="code", language="python"
+)
+```
+
+`chunker_options` forwards extra keyword arguments to the chunkr chunker
+constructor. `length_function` and `strip_whitespace` are accepted for LangChain
+compatibility but do not change boundaries, because chunkr measures and splits
+natively.
 
 ---
 
 ## End-to-end recipe: PDF to Chroma vector store
 
-Load a PDF, chunk it, and index the chunks in Chroma:
+```bash
+pip install "chunkr-rs[pdf]" langchain-chunkr-rs langchain-community langchain-openai chromadb
+```
 
 ```python
 import chunkr
 from langchain_community.vectorstores import Chroma
+from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
+from langchain_chunkr_rs import ChunkrTextSplitter
 
-# 1. Native PDF loading (2,940 pages/s on the 2,066-page benchmark)
-loader = chunkr.PDFLoader()
-pages = loader.load_pages("quarterly_report.pdf")
+# 1. Native PDF loading, page-level Documents
+pages = chunkr.PDFLoader().load_pages("quarterly_report.pdf")
 
-# 2. Parallel recursive chunking across threads
-chunker = chunkr.RecursiveChunker(chunk_size=800, overlap=100)
-chunks = chunker.par_chunk_documents(pages)
+# 2. Convert Chunkr pages to LangChain Documents
+inputs = [
+    Document(page_content=page.content, metadata=page.metadata)
+    for page in pages
+]
+# (or use chunkr.to_langchain(pages))
 
-# 3. Convert to LangChain Document objects
-langchain_docs = chunkr.to_langchain(chunks)
+# 3. Split in one batched Rust call with per-chunk metadata preserved
+splitter = ChunkrTextSplitter(chunk_size=800, chunk_overlap=100)
+chunks = splitter.split_documents(inputs)
 
-# 4. Ingest into Chroma vector database
+# 4. Ingest into Chroma
 vectorstore = Chroma.from_documents(
-    documents=langchain_docs,
+    documents=chunks,
     embedding=OpenAIEmbeddings(model="text-embedding-3-small"),
-    persist_directory="./chroma_db"
+    persist_directory="./chroma_db",
 )
 
-# 5. Query the vector store
 retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
-relevant_docs = retriever.invoke("What was the annual recurring revenue?")
-for d in relevant_docs:
-    print(d.page_content, d.metadata)
+for doc in retriever.invoke("What was the annual recurring revenue?"):
+    print(doc.page_content, doc.metadata)
 ```
+
+---
+
+## Direct converters (no adapter package)
+
+The core wheel also converts individual `chunkr.Document` objects without extra
+dependencies. The framework packages must already be installed.
+
+### Batch conversion with `chunkr.to_langchain`
+
+```python
+import chunkr
+
+chunks = chunkr.RecursiveChunker(chunk_size=500, overlap=50).chunk("Document content...")
+langchain_docs = chunkr.to_langchain(chunks)
+```
+
+### Instance methods on `Document`
+
+```python
+import chunkr
+
+chunk = chunkr.Document("Text snippet", {"page": 1})
+lc_doc = chunk.to_langchain()
+back_to_chunkr = chunkr.Document.from_langchain(lc_doc)
+
+# List-level reverse conversion (accepts a Python list)
+docs = chunkr.from_langchain([lc_doc])
+```
+
+Converters are eager and preserve `page_content` plus JSON-compatible metadata.
+Use the adapter package when you want a LangChain-native splitter with chunk
+metadata, `doc_index`, and `add_start_index` support.

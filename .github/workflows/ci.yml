@@ -279,12 +279,12 @@ jobs:
           cd wasm
           npm pack --dry-run
 
-  # ── 5. Extensions: test packages/chunkr-{pdf,tabular,audio} against wheel ─
+  # ── 5. Extensions: test framework adapters and loader extensions ─────────
   test-extensions:
     name: ${{ matrix.name }}
     needs: [version-sync, build-wheel]
     if: needs.version-sync.outputs.code == 'true'
-    timeout-minutes: 10
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -304,6 +304,12 @@ jobs:
             # faster-whisper is not installed: tests cover registration, the
             # lazy model load and the segment contract, not a model download.
             deps: ""
+          - name: LangChain adapter (langchain-chunkr-rs)
+            package: langchain-chunkr-rs
+            deps: "langchain-core langchain-text-splitters"
+          - name: LlamaIndex adapter (llama-index-node-parser-chunkr-rs)
+            package: llama-index-node-parser-chunkr-rs
+            deps: "llama-index-core"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -334,3 +340,27 @@ jobs:
         env:
           PKG: ${{ matrix.package }}
         run: .venv/bin/pytest "packages/$PKG/tests" -q
+
+  # ── 6. MCP server: stdio protocol tests over the real npm package ─────────
+  test-mcp:
+    name: MCP server tests (chunkr-mcp)
+    needs: [version-sync]
+    if: needs.version-sync.outputs.code == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: packages/chunkr-mcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run MCP tests
+        run: npm test

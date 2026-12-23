@@ -79,6 +79,9 @@ tabular = ["chunkr-tabular>=0.1"]
 # Speech-to-text for audio files (Whisper). The decoder is in the wheel; this
 # extra adds the transcriber that turns it into text.
 audio = ["chunkr-audio>=0.1.1"]
+# Drop-in framework adapters. Both pull the framework's own core packages.
+langchain = ["langchain-chunkr-rs>=0.1"]
+llamaindex = ["llama-index-node-parser-chunkr-rs>=0.1"]
 
 [tool.maturin]
 # `audio` ships in the wheel: the Rust side decodes and timestamps, the

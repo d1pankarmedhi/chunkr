@@ -3,6 +3,12 @@
 How to swap LangChain, LlamaIndex, or pypdf splitters for Chunkr while keeping the
 downstream code that consumes the chunks.
 
+The fastest migration is the native adapter package: `pip install langchain-chunkr-rs`
+for `ChunkrTextSplitter` (a LangChain `TextSplitter`) or
+`pip install llama-index-node-parser-chunkr-rs` for `ChunkrNodeParser` (a LlamaIndex
+`NodeParser`). Both are shown below; see the [LangChain](../integrations/langchain.md)
+and [LlamaIndex](../integrations/llamaindex.md) integration guides for details.
+
 Throughput changes depend on the workload and the machine. On the committed benchmark
 (Apple M4, 1 MB prose) Chunkr's `RecursiveChunker` runs at 2,245 MB/s against 747 MB/s
 for LangChain, and `TokenChunker` is slower than LangChain's `TokenTextSplitter`
@@ -39,22 +45,32 @@ at 0.800 for Chunkr and 0.770 for LangChain's splitter; see
     docs = splitter.split_documents(documents)
     ```
 
-=== "After (Chunkr)"
+=== "After (Chunkr adapter)"
+
+    ```python
+    from langchain_chunkr_rs import ChunkrTextSplitter
+
+    splitter = ChunkrTextSplitter(chunk_size=1000, chunk_overlap=200)
+
+    # Split raw text
+    text_chunks = splitter.split_text(raw_text)
+
+    # Split LangChain Document objects; source + chunk metadata are preserved
+    docs = splitter.split_documents(documents)
+    ```
+
+    With the core wheel only (no adapter), convert at the boundary:
 
     ```python
     import chunkr
 
     chunker = chunkr.RecursiveChunker(
-        chunk_size=1000,
-        overlap=200,
-        separators=["\n\n", "\n", " ", ""]
+        chunk_size=1000, overlap=200, separators=["\n\n", "\n", " ", ""]
     )
-
-    # Chunk raw text and convert to LangChain Document objects
     docs = chunkr.to_langchain(chunker.chunk(raw_text))
-
-    # Batch splitting; par_chunk_documents releases the GIL
-    batch_docs = chunkr.to_langchain(chunker.par_chunk_documents(documents))
+    batch_docs = chunkr.to_langchain(
+        chunker.par_chunk_documents(chunkr.from_langchain(documents))
+    )
     ```
 
 #### Parameter equivalents
@@ -143,14 +159,23 @@ at 0.800 for Chunkr and 0.770 for LangChain's splitter; see
     nodes = splitter.get_nodes_from_documents(documents)
     ```
 
-=== "After (Chunkr)"
+=== "After (Chunkr adapter)"
+
+    ```python
+    from llama_index.node_parser.chunkr_rs import ChunkrNodeParser
+
+    parser = ChunkrNodeParser(chunk_size=512, chunk_overlap=50)
+    nodes = parser.get_nodes_from_documents(documents)
+    ```
+
+    With the core wheel only:
 
     ```python
     import chunkr
 
     chunker = chunkr.RecursiveChunker(chunk_size=512, overlap=50)
-    # Returns List[llama_index.core.schema.TextNode]
-    nodes = chunkr.to_llamaindex(chunker.chunk_documents(documents))
+    chunk_docs = chunker.par_chunk_documents(chunkr.from_llamaindex(documents))
+    nodes = chunkr.to_llamaindex(chunk_docs)
     ```
 
 ---
@@ -185,12 +210,18 @@ LlamaIndex builds small-to-big retrieval from a hierarchical node parser plus an
     # Returns parent-child pairs in one pass
     pairs = hier.chunk_hierarchical(document_text)
 
-    # Attach parent text to each child, then export to LlamaIndex
+    # Attach parent text to each child, then export to LlamaIndex.
+    # Document.metadata is a read-only copy, so build new Documents with merged metadata.
     child_docs = []
     for pair in pairs:
+        parent = pair["parent"]
         for child in pair["children"]:
-            child.metadata["parent_content"] = pair["parent"].content
-            child_docs.append(child)
+            meta = {
+                **child.metadata,
+                "parent_id": parent.metadata.get("chunk_id"),
+                "parent_content": parent.content,
+            }
+            child_docs.append(chunkr.Document(child.content, meta))
 
     nodes = chunkr.to_llamaindex(child_docs)
     ```

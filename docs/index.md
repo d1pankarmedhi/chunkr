@@ -166,9 +166,10 @@ graph TD
         F --> G4["CLI binary"]
     end
 
-    G1 --> H1["LangChain Documents"]
-    G1 --> H2["LlamaIndex TextNodes"]
-    G1 --> H3["Pandas / Polars DataFrames"]
+    G1 --> H1["LangChain Documents / ChunkrTextSplitter"]
+    G1 --> H2["LlamaIndex TextNodes / ChunkrNodeParser"]
+    G1 --> H3["Plain dicts / JSON"]
+    G3 --> H4["MCP server (chunkr-mcp)"]
 ```
 
 ---

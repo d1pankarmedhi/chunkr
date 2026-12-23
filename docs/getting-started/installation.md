@@ -35,6 +35,20 @@ Installing a wheel needs no Rust toolchain and no C compiler.
 Optional extras add PDF and OCR backends, for example `pip install "chunkr-rs[pdf]"`. See
 [Parser & OCR Backends](../backends.md).
 
+### Framework adapters
+
+Install a drop-in adapter for your framework (each pulls in `chunkr-rs`):
+
+```bash
+pip install langchain-chunkr-rs                 # ChunkrTextSplitter (LangChain)
+pip install llama-index-node-parser-chunkr-rs   # ChunkrNodeParser (LlamaIndex)
+# Once the next chunkr-rs release is out, the base extras resolve them too:
+pip install "chunkr-rs[langchain]" "chunkr-rs[llamaindex]"
+```
+
+See [LangChain](../integrations/langchain.md), [LlamaIndex](../integrations/llamaindex.md),
+and [MCP Server](../integrations/mcp.md) (for `npx -y chunkr-mcp`) guides.
+
 ### Building from source (Python)
 For development or for a platform without a wheel:
 
