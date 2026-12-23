@@ -104,6 +104,7 @@ fn speech_detection_finds_the_talked_part() {
 
 #[test]
 fn transcribes_into_timed_segment_documents() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let calls = fake("fake-test-segments");
     let documents = load_documents_with(
         &wav_fixture(),
@@ -168,6 +169,7 @@ fn transcribes_into_timed_segment_documents() {
 
 #[test]
 fn transcript_segments_merge_into_time_windows() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let _ = fake("fake-test-windows");
     let documents = load_documents_with(
         &wav_fixture(),
@@ -248,6 +250,7 @@ fn audio_formats_join_the_dispatcher() {
 
 #[test]
 fn silence_only_audio_fails_before_reaching_a_model() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let _ = fake("fake-test-silence");
     let silence = encode_wav(&vec![0.0f32; 32_000], 16_000);
     let error = load_documents_with(&silence, "wav", Some("quiet.wav"), None, None).unwrap_err();
@@ -260,6 +263,7 @@ fn silence_only_audio_fails_before_reaching_a_model() {
 
 #[test]
 fn a_transcriber_that_finds_nothing_is_an_error() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     register_transcriber(
         "fake-test-empty",
         Box::new(FakeTranscriber {
@@ -282,6 +286,7 @@ fn a_transcriber_that_finds_nothing_is_an_error() {
 
 #[test]
 fn unknown_or_corrupt_audio_names_the_source() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     // `decode` is the pure path — no environment, no ffmpeg bridge — so this
     // asserts the built-in error rather than whatever a parallel test left behind.
     let error = chunkr::audio::decode(b"not audio at all", "mp3").expect_err("garbage");
@@ -416,6 +421,9 @@ mod whisper_cpp {
 
     #[test]
     fn runs_the_binary_on_a_16khz_copy_and_maps_the_segments() {
+        let _guard = super::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         // The fake records the WAV it was handed, then writes whisper.cpp's `-oj`
         // shape, including the markers the real model emits.
         let captured = std::env::temp_dir().join(format!(
@@ -485,6 +493,9 @@ mod whisper_cpp {
 
     #[test]
     fn a_failing_binary_reports_its_own_message() {
+        let _guard = super::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let script = script(
             "echo 'error: failed to load model' >&2\n\
              exit 3",
@@ -514,6 +525,9 @@ mod whisper_cpp {
 
     #[test]
     fn a_missing_binary_says_how_to_fix_it() {
+        let _guard = super::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         register_transcriber(
             "test-whisper-missing",
             Box::new(chunkr::audio::CommandTranscriber::whisper_cpp(
@@ -786,6 +800,9 @@ mod vad_guard {
 
     #[test]
     fn noisy_speech_reaches_the_transcriber_instead_of_being_refused() {
+        let _guard = super::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         // The measured failure of an energy VAD: speech buried in noise at 0 dB SNR
         // yields no spans. That must not deny the file — the model decides.
         let rate = 16_000;
@@ -833,6 +850,9 @@ mod vad_guard {
 
     #[test]
     fn silent_audio_is_still_refused_before_a_model_is_called() {
+        let _guard = super::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let wav = encode_wav(&vec![0.0; 16_000], 16_000);
         let error = load_documents_with(&wav, "wav", Some("empty.wav"), None, None)
             .expect_err("silence must fail");
@@ -1037,6 +1057,9 @@ mod whisper_cpp_words {
 
     #[test]
     fn token_offsets_become_words() {
+        let _guard = super::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         // whisper.cpp with `-ojf`: tokens carry offsets; sub-word pieces and
         // trailing punctuation must not become words of their own, and special
         // tokens must not become text.
