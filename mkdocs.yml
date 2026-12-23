@@ -1,5 +1,5 @@
 site_name: Chunkr
-site_description: Blazingly Fast Document & Text Chunking for LLMs, Agents, and RAG
+site_description: Document and text chunking for LLMs, agents, and RAG
 site_author: Dipankar Medhi
 site_url: https://d1pankarmedhi.github.io/chunkr/
 repo_url: https://github.com/d1pankarmedhi/chunkr

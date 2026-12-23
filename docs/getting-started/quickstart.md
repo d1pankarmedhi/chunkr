@@ -62,7 +62,7 @@ import chunkr
 
 markdown_content = """
 # System Architecture
-Overview of our backend system.
+Overview of the backend system.
 
 ## Ingestion Pipeline
 Documents are loaded into memory.
