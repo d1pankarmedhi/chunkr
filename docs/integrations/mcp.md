@@ -12,7 +12,7 @@ telemetry. Chunks come back as structured JSON with content and metadata.
 
 ## Run or install
 
-Requires Node.js 18+.
+Requires Node.js 20+.
 
 ```bash
 npx -y chunkr-mcp
