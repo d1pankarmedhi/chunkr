@@ -231,6 +231,11 @@ fn transcript_segments_merge_into_time_windows() {
 
 #[test]
 fn audio_formats_join_the_dispatcher() {
+    // `supported_extensions()` reads `CHUNKR_FFMPEG` live; the ffmpeg fallback
+    // tests set it in parallel, which would advertise `opus` here. Serialize
+    // with them and start from a clean environment.
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    std::env::remove_var("CHUNKR_FFMPEG");
     let supported = chunkr::loader::auto::supported_extensions();
     for extension in ["wav", "mp3", "flac", "ogg", "m4a"] {
         assert!(supported.contains(&extension.to_string()), "{extension}");

@@ -472,7 +472,16 @@ jobs:
           # matches the aarch64 wheel on an x86_64 runner and pip refuses it).
           # --no-deps: the plugin's own dependency on chunkr-rs would otherwise
           # be resolved from the index and could match a different version.
-          /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${BASE_VERSION}"
+          # PyPI's index can lag a few seconds behind a successful upload;
+          # retry so the smoke test does not race the base package's publish.
+          for attempt in 1 2 3 4 5 6; do
+            /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${BASE_VERSION}" && break
+            if [ "$attempt" = 6 ]; then
+              echo "::error::chunkr-rs==${BASE_VERSION} not resolvable from PyPI after 6 attempts"
+              exit 1
+            fi
+            sleep 10
+          done
           /tmp/smoke/bin/pip install --no-deps dist-pdf/chunkr_pdf-*.whl
           /tmp/smoke/bin/python -c "
           import chunkr, chunkr_pdf
@@ -588,7 +597,16 @@ jobs:
           python -m venv /tmp/smoke
           # shellcheck disable=SC2086
           /tmp/smoke/bin/pip install --upgrade pip $EXTRA_DEPS
-          /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${BASE_VERSION}"
+          # PyPI's index can lag a few seconds behind a successful upload;
+          # retry so the smoke test does not race the base package's publish.
+          for attempt in 1 2 3 4 5 6; do
+            /tmp/smoke/bin/pip install --no-deps "chunkr-rs==${BASE_VERSION}" && break
+            if [ "$attempt" = 6 ]; then
+              echo "::error::chunkr-rs==${BASE_VERSION} not resolvable from PyPI after 6 attempts"
+              exit 1
+            fi
+            sleep 10
+          done
           /tmp/smoke/bin/pip install --no-deps "dist-$PKG/chunkr_${PKG}-"*.whl
           /tmp/smoke/bin/python -c "$SMOKE_CODE"
       - name: Is a chunkr-${{ matrix.package }} PyPI token configured?
