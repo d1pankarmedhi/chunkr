@@ -15,7 +15,7 @@ Text, PDFs, tables, code, Markdown, audio, and archives — 20+ strategies, one 
 [![npm](https://img.shields.io/npm/v/chunkr-wasm?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/chunkr-wasm)
 [![License](https://img.shields.io/badge/license-MIT-10b981?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-[Install](#install) · [Quickstart](#quickstart) · [Which chunker?](#which-chunker) · [Benchmarks](#benchmarks) · [API docs](docs/index.html) · [Examples](examples/)
+[Install](#install) · [Quickstart](#quickstart) · [Which chunker?](#which-chunker) · [Benchmarks](#benchmarks) · [Docs](https://d1pankarmedhi.github.io/chunkr/) · [Examples](examples/)
 
 </div>
 
@@ -116,7 +116,7 @@ On the same corpora and matched chunk sizes, `RecursiveChunker` is **3.0×** fas
 | Captions, meetings | `SubtitleChunker` (never splits a cue; adds `start_time_s` / `end_time_s`) |
 | Production cleanup and token packing | `ChunkPipeline`, `ChunkPacker` |
 
-Also available: `SentenceChunker`, `ParagraphChunker`, `SemanticChunker`, `ContextualChunker`, `AgenticChunker`, `JsonChunker`, `HtmlChunker`, `CharacterChunker`, `WordChunker`. Full API: [docs](docs/index.html) · [examples](examples/).
+Also available: `SentenceChunker`, `ParagraphChunker`, `SemanticChunker`, `ContextualChunker`, `AgenticChunker`, `JsonChunker`, `HtmlChunker`, `CharacterChunker`, `WordChunker`. Full API: [docs](https://d1pankarmedhi.github.io/chunkr/api/python/) · [examples](examples/).
 
 ## Supported formats
 

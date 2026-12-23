@@ -1,0 +1,96 @@
+site_name: Chunkr
+site_description: Blazingly Fast Document & Text Chunking for LLMs, Agents, and RAG
+site_author: Dipankar Medhi
+site_url: https://d1pankarmedhi.github.io/chunkr/
+repo_url: https://github.com/d1pankarmedhi/chunkr
+repo_name: d1pankarmedhi/chunkr
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: en
+  palette:
+    - scheme: slate
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - scheme: default
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.select
+    - content.tabs.link
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.arithmatex:
+      generic: true
+  - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+
+extra_javascript:
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+  - Strategy Guides:
+      - Choosing a Strategy: guides/strategies-overview.md
+      - Text & Tokens: guides/text-and-tokens.md
+      - RAG & Advanced: guides/rag-and-advanced.md
+      - Code & Structure: guides/code-and-structure.md
+      - Loaders & Streaming: guides/loaders-and-streaming.md
+      - Pipelines & Packing: guides/pipelines-and-packing.md
+  - Concepts:
+      - Architecture & Internals: concepts/architecture.md
+      - Parser & OCR Backends: backends.md
+  - Migration:
+      - Migrating from LangChain & LlamaIndex: guides/migration.md
+  - Integrations:
+      - LangChain: integrations/langchain.md
+      - LlamaIndex: integrations/llamaindex.md
+      - WebAssembly & Edge: integrations/wasm.md
+  - Cookbook:
+      - Production Recipes: cookbook/production-recipes.md
+  - CLI: cli/reference.md
+  - Benchmarks: benchmarks/performance.md
+  - Troubleshooting: guides/troubleshooting.md
+  - FAQ: faq.md
+  - API Reference:
+      - Python API: api/python.md
+      - Rust API: api/rust.md

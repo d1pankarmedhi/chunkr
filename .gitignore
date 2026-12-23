@@ -1,5 +1,6 @@
 /target
 /dist
+/site
 # Downloaded benchmark corpora (hundreds of MB) are rebuilt on demand.
 /benchmarks/data
 /scripts/*
